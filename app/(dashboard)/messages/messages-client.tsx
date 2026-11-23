@@ -3,7 +3,7 @@
 import Link from "next/link"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Search, Send, UserPlus, MessageSquare, ArrowLeft } from "lucide-react"
+import { Search, Send, UserPlus, MessageSquare, ArrowLeft, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,9 @@ interface RawEvent {
   from_number: string | null
   to_number: string | null
   read_at: string | null
+  /** Who sent it (outbound) — admins only. */
+  agent_id?: string | null
+  agents?: { name: string } | null
   leads: {
     id: string
     brokers: { company_name: string; contact_name: string | null; phone: string | null } | null
@@ -42,6 +45,22 @@ interface Conversation {
   lastAt: string
   unreadCount: number
   events: RawEvent[]
+  /** Where the conversation is filed: "outside" (they texted first) or the agent who texted first. */
+  owner: string
+  ownerName: string
+}
+
+const OUTSIDE = "outside"
+const UNKNOWN_AGENT = "unknown-agent"
+
+interface Group {
+  key: string
+  name: string
+  conversations: Conversation[]
+  sent: number
+  received: number
+  sentToday: number
+  unread: number
 }
 
 function counterpartyNumber(e: RawEvent): string | null {
@@ -66,7 +85,10 @@ function buildConversations(events: RawEvent[]): Conversation[] {
       const displayNumber = number.startsWith("lead:")
         ? (sorted.map(counterpartyNumber).find((n) => !!n && !n.startsWith("lead:")) ?? broker?.phone ?? "")
         : number
+      const first = sorted[0]
       return {
+        owner: first.direction === "inbound" ? OUTSIDE : (first.agent_id ?? UNKNOWN_AGENT),
+        ownerName: first.direction === "inbound" ? "From outside" : (first.agents?.name ?? "Unknown sender"),
         number,
         displayNumber,
         leadId: withLead?.lead_id ?? null,
@@ -105,7 +127,8 @@ function notifyNewSms(body: string | null, from: string | null) {
 
 const SELECT = `
   id, lead_id, direction, message_body, status, occurred_at,
-  from_number, to_number, read_at,
+  from_number, to_number, read_at, agent_id,
+  agents ( name ),
   leads ( id, brokers ( company_name, contact_name, phone ) )
 `
 
@@ -113,6 +136,9 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
   const [events, setEvents] = useState<RawEvent[]>(initialEvents)
   const [search, setSearch] = useState("")
   const [selectedNumber, setSelectedNumber] = useState<string | null>(null)
+  // Admin: file the conversations into "From outside" and one section per agent. Sections open and close.
+  const [view, setView] = useState<"sections" | "all">("sections")
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set([OUTSIDE]))
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
   const [addingLead, setAddingLead] = useState(false)
@@ -126,6 +152,44 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
     return c.displayName.toLowerCase().includes(q) || c.displayNumber.includes(q)
   })
   const selected = conversations.find((c) => c.number === selectedNumber) ?? null
+
+  const sectionsOn = isAdmin && view === "sections"
+  const groups: Group[] = (() => {
+    if (!sectionsOn) return []
+    const todayStr = new Date().toDateString()
+    const map = new Map<string, Group>()
+    for (const c of filtered) {
+      const g = map.get(c.owner) ?? { key: c.owner, name: c.ownerName, conversations: [], sent: 0, received: 0, sentToday: 0, unread: 0 }
+      g.conversations.push(c)
+      for (const e of c.events) {
+        if (e.direction === "outbound") {
+          g.sent++
+          if (new Date(e.occurred_at).toDateString() === todayStr) g.sentToday++
+        } else {
+          g.received++
+        }
+      }
+      g.unread += c.unreadCount
+      map.set(c.owner, g)
+    }
+    // "From outside" first, then the busiest agents.
+    return [...map.values()].sort((a, b) => (a.key === OUTSIDE ? -1 : b.key === OUTSIDE ? 1 : b.sent - a.sent || a.name.localeCompare(b.name)))
+  })()
+
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  // Searching opens every section so matches are visible; after that each one opens and closes freely.
+  useEffect(() => {
+    if (search.trim() !== "") setOpenGroups(new Set(conversations.map((c) => c.owner)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
 
   async function refetch() {
     // Agents: masked on the server. The admin reads straight from the database as before.
@@ -181,6 +245,7 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
   function selectConversation(number: string) {
     setSelectedNumber(number)
     const convo = conversations.find((c) => c.number === number)
+    if (convo) setOpenGroups((prev) => (prev.has(convo.owner) ? prev : new Set(prev).add(convo.owner)))
     if (convo && convo.unreadCount > 0) {
       setEvents((prev) =>
         prev.map((e) =>
@@ -236,6 +301,43 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
     setAddingLead(false)
   }
 
+  function renderRow(c: Conversation) {
+    const isActive = c.number === selectedNumber
+    const unread = c.unreadCount > 0
+    return (
+       <button
+         key={c.number}
+         onClick={() => selectConversation(c.number)}
+         className={`w-full flex items-start gap-2.5 px-3 py-3 border-b text-left transition-colors duration-150 ease-[var(--ease-out)] hover:bg-muted/40 ${
+           isActive ? "bg-accent" : ""
+         }`}
+       >
+         <div className="size-9 rounded-full bg-muted flex items-center justify-center shrink-0 text-sm font-medium">
+           {c.displayName.trim()[0]?.toUpperCase() ?? "#"}
+         </div>
+         <div className="min-w-0 flex-1">
+           <div className="flex items-center justify-between gap-2">
+             <p className={`text-sm truncate ${unread ? "font-semibold" : "font-medium"}`}>
+               {c.displayName}
+             </p>
+             {!c.leadId && <span className="shrink-0 rounded-full border px-1.5 text-[9px] text-muted-foreground">Not in leads</span>}
+             <span className="text-[11px] text-muted-foreground shrink-0">{timeLabel(c.lastAt)}</span>
+           </div>
+           <div className="flex items-center justify-between gap-2 mt-0.5">
+             <p className={`text-xs truncate ${unread ? "text-foreground font-medium" : "text-muted-foreground"}`}>
+               {c.lastMessage || "—"}
+             </p>
+             {unread && (
+               <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center">
+                 {c.unreadCount}
+               </span>
+             )}
+           </div>
+         </div>
+       </button>
+    )
+  }
+
   return (
     <div className="flex h-full border-t">
       {/* Left panel — conversation list */}
@@ -250,6 +352,17 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
               className="pl-8 h-8 text-sm"
             />
           </div>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 h-7 text-xs px-2.5"
+              onClick={() => setView(view === "sections" ? "all" : "sections")}
+              title={view === "sections" ? "Show one flat list" : "Group by outside texts and by agent"}
+            >
+              {view === "sections" ? "Flat list" : "Sections"}
+            </Button>
+          )}
         </div>
         <div className="flex-1 overflow-y-auto">
           {filtered.length === 0 ? (
@@ -260,42 +373,40 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
               </p>
             </div>
           ) : (
-            filtered.map((c) => {
-              const isActive = c.number === selectedNumber
-              const unread = c.unreadCount > 0
-              return (
-                <button
-                  key={c.number}
-                  onClick={() => selectConversation(c.number)}
-                  className={`w-full flex items-start gap-2.5 px-3 py-3 border-b text-left transition-colors duration-150 ease-[var(--ease-out)] hover:bg-muted/40 ${
-                    isActive ? "bg-accent" : ""
-                  }`}
-                >
-                  <div className="size-9 rounded-full bg-muted flex items-center justify-center shrink-0 text-sm font-medium">
-                    {c.displayName.trim()[0]?.toUpperCase() ?? "#"}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={`text-sm truncate ${unread ? "font-semibold" : "font-medium"}`}>
-                        {c.displayName}
-                      </p>
-                      {!c.leadId && <span className="shrink-0 rounded-full border px-1.5 text-[9px] text-muted-foreground">Not in leads</span>}
-                      <span className="text-[11px] text-muted-foreground shrink-0">{timeLabel(c.lastAt)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <p className={`text-xs truncate ${unread ? "text-foreground font-medium" : "text-muted-foreground"}`}>
-                        {c.lastMessage || "—"}
-                      </p>
-                      {unread && (
+            sectionsOn ? (
+              groups.map((g) => {
+                const open = openGroups.has(g.key)
+                const outside = g.key === OUTSIDE
+                return (
+                  <div key={g.key} className="border-b">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(g.key)}
+                      aria-expanded={open}
+                      className="flex w-full items-center gap-2 bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/50"
+                    >
+                      <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "" : "-rotate-90"}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{g.name}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {outside
+                            ? `${g.received} received · ${g.conversations.length} conversation${g.conversations.length === 1 ? "" : "s"}`
+                            : `${g.sent} sent${g.sentToday ? ` (${g.sentToday} today)` : ""} · ${g.received} repl${g.received === 1 ? "y" : "ies"} · ${g.conversations.length} conversation${g.conversations.length === 1 ? "" : "s"}`}
+                        </p>
+                      </div>
+                      {g.unread > 0 && (
                         <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center">
-                          {c.unreadCount}
+                          {g.unread}
                         </span>
                       )}
-                    </div>
+                    </button>
+                    {open && g.conversations.map(renderRow)}
                   </div>
-                </button>
-              )
-            })
+                )
+              })
+            ) : (
+              filtered.map(renderRow)
+            )
           )}
         </div>
       </div>
