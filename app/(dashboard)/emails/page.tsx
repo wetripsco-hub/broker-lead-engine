@@ -23,7 +23,8 @@ export default async function EmailsPage() {
       .from("outreach_events")
       .select(`
       id, lead_id, direction, status, subject, message_body, from_email, to_email,
-      message_id, send_error, read_at, occurred_at,
+      message_id, send_error, read_at, occurred_at, agent_id,
+      agents ( name ),
       leads ( id, brokers ( company_name, contact_name ) )
     `)
       .eq("channel", "email")

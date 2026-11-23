@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Search, Send, UserPlus, Mail, RefreshCw, Trash2, ArrowLeft } from "lucide-react"
+import { Search, Send, UserPlus, Mail, RefreshCw, Trash2, ArrowLeft, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,9 @@ interface RawEvent {
   send_error: string | null
   read_at: string | null
   occurred_at: string
+  /** Who sent it (outbound) — admins only; agents' own query leaves these out. */
+  agent_id?: string | null
+  agents?: { name: string } | null
   leads: {
     id: string
     brokers: { company_name: string; contact_name: string | null } | null
@@ -40,13 +43,32 @@ interface Thread {
   unreadCount: number
   events: RawEvent[]
   replyParent: RawEvent | null
+  /** Where the conversation is filed: "outside" (they wrote first) or the agent who emailed first. */
+  owner: string
+  ownerName: string
 }
 
 const SELECT = `
   id, lead_id, direction, status, subject, message_body, from_email, to_email,
-  message_id, send_error, read_at, occurred_at,
+  message_id, send_error, read_at, occurred_at, agent_id,
+  agents ( name ),
   leads ( id, brokers ( company_name, contact_name ) )
 `
+
+const OUTSIDE = "outside"
+const UNKNOWN_AGENT = "unknown-agent"
+
+interface Group {
+  key: string
+  name: string
+  threads: Thread[]
+  /** Emails our agent sent (0 for "From outside"). */
+  sent: number
+  /** Emails that came in from brokers / outside. */
+  received: number
+  sentToday: number
+  unread: number
+}
 
 function normalizeSubject(s: string | null): string {
   return (s ?? "").replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, "").trim().toLowerCase()
@@ -97,8 +119,14 @@ function buildThreads(events: RawEvent[]): Thread[] {
         counterpartyOf(lastInbound ?? lastReplyable ?? sorted[0]) ??
         sorted.map(counterpartyOf).find((x) => !!x) ??
         ""
+      // Filed under whoever started it: an outside sender, or the agent who emailed first.
+      const first = sorted[0]
+      const owner = first.direction === "inbound" ? OUTSIDE : (first.agent_id ?? UNKNOWN_AGENT)
+      const ownerName = first.direction === "inbound" ? "From outside" : (first.agents?.name ?? "Unknown sender")
       return {
         key,
+        owner,
+        ownerName,
         leadId: withLead?.lead_id ?? null,
         displayName: broker?.company_name || broker?.contact_name || counterparty || "Unknown",
         subject: sorted.find((e) => e.subject)?.subject ?? "(no subject)",
@@ -138,6 +166,9 @@ export function EmailsClient({
   const [events, setEvents] = useState<RawEvent[]>(initialEvents)
   const [search, setSearch] = useState("")
   const [filter, setFilter] = useState<"all" | "unmatched">("all")
+  // Admin: file the conversations into "From outside" and one section per agent. Sections open and close.
+  const [view, setView] = useState<"sections" | "all">("sections")
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set([OUTSIDE]))
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
@@ -161,6 +192,38 @@ export function EmailsClient({
     )
   })
   const selected = threads.find((t) => t.key === selectedKey) ?? null
+
+  const sectionsOn = isAdmin && view === "sections"
+  const groups: Group[] = (() => {
+    if (!sectionsOn) return []
+    const todayStr = new Date().toDateString()
+    const map = new Map<string, Group>()
+    for (const t of filtered) {
+      const g = map.get(t.owner) ?? { key: t.owner, name: t.ownerName, threads: [], sent: 0, received: 0, sentToday: 0, unread: 0 }
+      g.threads.push(t)
+      for (const e of t.events) {
+        if (e.direction === "outbound") {
+          g.sent++
+          if (new Date(e.occurred_at).toDateString() === todayStr) g.sentToday++
+        } else {
+          g.received++
+        }
+      }
+      g.unread += t.unreadCount
+      map.set(t.owner, g)
+    }
+    // "From outside" first, then the busiest agents.
+    return [...map.values()].sort((a, b) => (a.key === OUTSIDE ? -1 : b.key === OUTSIDE ? 1 : b.sent - a.sent || a.name.localeCompare(b.name)))
+  })()
+
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
 
   async function refetch() {
     // Agents: broker addresses are masked on the server.
@@ -316,6 +379,57 @@ They are only removed here, not from the mailbox. This cannot be undone.`,
     setSyncing(false)
   }
 
+  function renderRow(t: Thread) {
+    const unread = t.unreadCount > 0
+    return (
+       <div
+         key={t.key}
+         className={`flex items-start border-b transition-colors duration-150 ease-[var(--ease-out)] hover:bg-muted/40 ${
+           t.key === selectedKey ? "bg-accent" : checkedKeys.has(t.key) ? "bg-accent/40" : ""
+         }`}
+       >
+       {isAdmin && (
+         <label className="-mr-1 flex cursor-pointer items-center self-stretch pl-3 pr-1">
+           <input
+             type="checkbox"
+             className="size-3.5 cursor-pointer"
+             checked={checkedKeys.has(t.key)}
+             onChange={() => toggleChecked(t.key)}
+             aria-label={`Select ${t.displayName}`}
+           />
+         </label>
+       )}
+       <button
+         onClick={() => selectThread(t)}
+         className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-3 text-left"
+       >
+         <div className="size-9 rounded-full bg-muted flex items-center justify-center shrink-0 text-sm font-medium">
+           {t.displayName.trim()[0]?.toUpperCase() ?? "#"}
+         </div>
+         <div className="min-w-0 flex-1">
+           <div className="flex items-center justify-between gap-2">
+             <p className={`text-sm truncate ${unread ? "font-semibold" : "font-medium"}`}>
+               {t.displayName}
+             </p>
+             <span className="text-[11px] text-muted-foreground shrink-0">{timeLabel(t.lastAt)}</span>
+           </div>
+           <p className={`text-xs truncate ${unread ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+             {t.subject}
+           </p>
+           <div className="flex items-center justify-between gap-2 mt-0.5">
+             <p className="text-xs truncate text-muted-foreground">{t.lastPreview || "—"}</p>
+             {unread && (
+               <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center">
+                 {t.unreadCount}
+               </span>
+             )}
+           </div>
+         </div>
+       </button>
+       </div>
+    )
+  }
+
   return (
     <div className="flex h-full border-t">
       {/* Left — thread list */}
@@ -351,6 +465,17 @@ They are only removed here, not from the mailbox. This cannot be undone.`,
                   Unmatched{unmatchedCount > 0 ? ` (${unmatchedCount})` : ""}
                 </Button>
               </>
+            )}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs px-2.5"
+                onClick={() => setView(view === "sections" ? "all" : "sections")}
+                title={view === "sections" ? "Show one flat list" : "Group by outside mail and by agent"}
+              >
+                {view === "sections" ? "Flat list" : "Sections"}
+              </Button>
             )}
             <Button
               variant="outline"
@@ -413,56 +538,40 @@ They are only removed here, not from the mailbox. This cannot be undone.`,
               </p>
             </div>
           ) : (
-            filtered.map((t) => {
-              const unread = t.unreadCount > 0
-              return (
-                <div
-                  key={t.key}
-                  className={`flex items-start border-b transition-colors duration-150 ease-[var(--ease-out)] hover:bg-muted/40 ${
-                    t.key === selectedKey ? "bg-accent" : checkedKeys.has(t.key) ? "bg-accent/40" : ""
-                  }`}
-                >
-                {isAdmin && (
-                  <label className="-mr-1 flex cursor-pointer items-center self-stretch pl-3 pr-1">
-                    <input
-                      type="checkbox"
-                      className="size-3.5 cursor-pointer"
-                      checked={checkedKeys.has(t.key)}
-                      onChange={() => toggleChecked(t.key)}
-                      aria-label={`Select ${t.displayName}`}
-                    />
-                  </label>
-                )}
-                <button
-                  onClick={() => selectThread(t)}
-                  className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-3 text-left"
-                >
-                  <div className="size-9 rounded-full bg-muted flex items-center justify-center shrink-0 text-sm font-medium">
-                    {t.displayName.trim()[0]?.toUpperCase() ?? "#"}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={`text-sm truncate ${unread ? "font-semibold" : "font-medium"}`}>
-                        {t.displayName}
-                      </p>
-                      <span className="text-[11px] text-muted-foreground shrink-0">{timeLabel(t.lastAt)}</span>
-                    </div>
-                    <p className={`text-xs truncate ${unread ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-                      {t.subject}
-                    </p>
-                    <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <p className="text-xs truncate text-muted-foreground">{t.lastPreview || "—"}</p>
-                      {unread && (
+            sectionsOn ? (
+              groups.map((g) => {
+                const open = openGroups.has(g.key) || search.trim() !== "" || g.threads.some((t) => t.key === selectedKey)
+                const outside = g.key === OUTSIDE
+                return (
+                  <div key={g.key} className="border-b">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(g.key)}
+                      aria-expanded={open}
+                      className="flex w-full items-center gap-2 bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/50"
+                    >
+                      <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "" : "-rotate-90"}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{g.name}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {outside
+                            ? `${g.received} received · ${g.threads.length} conversation${g.threads.length === 1 ? "" : "s"}`
+                            : `${g.sent} sent${g.sentToday ? ` (${g.sentToday} today)` : ""} · ${g.received} repl${g.received === 1 ? "y" : "ies"} · ${g.threads.length} conversation${g.threads.length === 1 ? "" : "s"}`}
+                        </p>
+                      </div>
+                      {g.unread > 0 && (
                         <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center">
-                          {t.unreadCount}
+                          {g.unread}
                         </span>
                       )}
-                    </div>
+                    </button>
+                    {open && g.threads.map(renderRow)}
                   </div>
-                </button>
-                </div>
-              )
-            })
+                )
+              })
+            ) : (
+              filtered.map(renderRow)
+            )
           )}
         </div>
       </div>
