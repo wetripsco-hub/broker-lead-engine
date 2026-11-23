@@ -269,8 +269,15 @@ export function EmailsClient({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [selected?.events.length])
 
+  // Searching opens every section so matches are visible; after that each one opens and closes freely.
+  useEffect(() => {
+    if (search.trim() !== "") setOpenGroups(new Set(threads.map((t) => t.owner)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
   function selectThread(t: Thread) {
     setSelectedKey(t.key)
+    setOpenGroups((prev) => (prev.has(t.owner) ? prev : new Set(prev).add(t.owner)))
     const unreadIds = t.events.filter((e) => e.direction === "inbound" && !e.read_at).map((e) => e.id)
     if (unreadIds.length > 0) {
       const now = new Date().toISOString()
@@ -540,7 +547,7 @@ They are only removed here, not from the mailbox. This cannot be undone.`,
           ) : (
             sectionsOn ? (
               groups.map((g) => {
-                const open = openGroups.has(g.key) || search.trim() !== "" || g.threads.some((t) => t.key === selectedKey)
+                const open = openGroups.has(g.key)
                 const outside = g.key === OUTSIDE
                 return (
                   <div key={g.key} className="border-b">
