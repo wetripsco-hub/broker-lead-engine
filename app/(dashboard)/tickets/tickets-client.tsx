@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, LifeBuoy, Plus, Send, Search, CheckCircle2, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
@@ -342,9 +343,9 @@ function TicketThread({ ticket, messages, isAdmin }: { ticket: TicketListItem; m
             {ticket.leadId && ticket.leadLabel && (
               <>
                 {" · "}
-                <Link href={`/leads/${ticket.leadId}`} className="underline underline-offset-2 hover:text-foreground">
+                <HoverPrefetchLink href={`/leads/${ticket.leadId}`} className="underline underline-offset-2 hover:text-foreground">
                   {ticket.leadLabel}
-                </Link>
+                </HoverPrefetchLink>
               </>
             )}
           </p>

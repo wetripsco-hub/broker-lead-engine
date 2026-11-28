@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { redirect } from "next/navigation"
 import { Mic } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
@@ -138,9 +139,9 @@ function CallItem({ call }: { call: CallRow }) {
 
         <div className="min-w-0">
           {call.lead_id ? (
-            <Link href={`/leads/${call.lead_id}`} className="block truncate font-medium hover:underline">
+            <HoverPrefetchLink href={`/leads/${call.lead_id}`} className="block truncate font-medium hover:underline">
               {broker?.company_name ?? "Unknown broker"}
-            </Link>
+            </HoverPrefetchLink>
           ) : (
             <p className="truncate font-medium font-mono">{call.direct_number ? formatPhoneDisplay(call.direct_number) : "Unknown number"}</p>
           )}

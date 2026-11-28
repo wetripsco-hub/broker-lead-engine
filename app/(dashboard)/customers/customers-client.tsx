@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, useTransition } from "react"
-import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { Plus, Search, Users, AlertTriangle } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -97,9 +97,9 @@ export function CustomersClient({ customers, agents, today }: { customers: Custo
                 <tr key={c.id} className={`border-b last:border-0 ${c.overdue ? "bg-amber-50/70 dark:bg-amber-950/20" : ""}`}>
                   <td className="px-4 py-2.5 font-medium">
                     {c.leadId ? (
-                      <Link href={`/leads/${c.leadId}`} className="hover:underline underline-offset-2">
+                      <HoverPrefetchLink href={`/leads/${c.leadId}`} className="hover:underline underline-offset-2">
                         {c.company}
-                      </Link>
+                      </HoverPrefetchLink>
                     ) : (
                       c.company
                     )}

@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { useMemo, useState, useTransition } from "react"
 import { Check, Play, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
@@ -100,9 +100,9 @@ function CallbackCard({ item, isAdmin }: { item: CallbackItem; isAdmin: boolean 
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 font-medium">
             {item.leadId ? (
-              <Link href={`/leads/${item.leadId}`} className="truncate hover:underline">
+              <HoverPrefetchLink href={`/leads/${item.leadId}`} className="truncate hover:underline">
                 {name}
-              </Link>
+              </HoverPrefetchLink>
             ) : (
               <span className="truncate">{name}</span>
             )}

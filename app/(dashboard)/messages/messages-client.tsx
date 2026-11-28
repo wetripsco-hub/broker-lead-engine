@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Search, Send, UserPlus, MessageSquare, ArrowLeft, ChevronDown } from "lucide-react"
@@ -434,11 +434,11 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
                 <div className="flex items-center gap-2">
                   <p className="font-medium text-sm truncate">{selected.displayName}</p>
                   {selected.leadId ? (
-                    <Link href={`/leads/${selected.leadId}`} className="inline-flex">
+                    <HoverPrefetchLink href={`/leads/${selected.leadId}`} className="inline-flex">
                       <Badge className="text-[10px] bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300">
                         In leads
                       </Badge>
-                    </Link>
+                    </HoverPrefetchLink>
                   ) : (
                     <Badge variant="outline" className="text-[10px]">Not in leads</Badge>
                   )}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StageBadge } from "@/components/leads/stage-badge"
@@ -675,7 +675,7 @@ export function LeadsListClient({
                   }`}
                   style={{ animationDelay: `${Math.min(i * 30, 300)}ms` }}
                 >
-                  <Link
+                  <HoverPrefetchLink
                     href={`/leads/${lead.id}`}
                     className="absolute inset-0"
                     aria-label={b?.company_name ?? "View lead"}

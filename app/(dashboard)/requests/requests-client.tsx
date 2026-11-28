@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
+import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { useRouter } from "next/navigation"
 import { Check, X, Clock } from "lucide-react"
 import { toast } from "sonner"
@@ -57,9 +57,9 @@ function LeadLink({ r }: { r: RequestRow }) {
     </>
   )
   return r.leadId ? (
-    <Link href={`/leads/${r.leadId}`} className="font-medium hover:underline">
+    <HoverPrefetchLink href={`/leads/${r.leadId}`} className="font-medium hover:underline">
       {label}
-    </Link>
+    </HoverPrefetchLink>
   ) : (
     <span className="font-medium">{label}</span>
   )
