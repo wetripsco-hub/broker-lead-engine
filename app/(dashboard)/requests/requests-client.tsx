@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Check, X, Clock } from "lucide-react"
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { useNow } from "@/lib/timezone/use-now"
 import { formatLocalClock, formatLocalWeekday } from "@/lib/timezone/broker-time"
 import { grantAfterHoursRequest, denyAfterHoursRequest } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 export interface RequestRow {
   id: string
@@ -72,10 +73,7 @@ export function RequestsClient({ pending, decided }: { pending: RequestRow[]; de
   const [reason, setReason] = useState("")
 
   // New requests show up without a reload.
-  useEffect(() => {
-    const id = setInterval(() => router.refresh(), 15_000)
-    return () => clearInterval(id)
-  }, [router])
+  useVisibleInterval(() => router.refresh(), 15_000)
 
   async function grant(id: string) {
     setBusyId(id)

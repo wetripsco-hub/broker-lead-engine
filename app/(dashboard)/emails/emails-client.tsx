@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { fetchAll } from "@/lib/supabase/fetch-all"
 import { sendEmailReply, markEmailsRead, addSenderAsLead, syncEmailNow, deleteEmailEvents, fetchAgentEmailInbox } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 interface RawEvent {
   id: string
@@ -245,6 +246,10 @@ export function EmailsClient({
     if (data.length > 0) setEvents(data)
   }
 
+  // Realtime is the fast path; poll as a fallback so new mail still shows up
+  // within seconds if a push is missed.
+  useVisibleInterval(() => refetch(), 10_000)
+
   useEffect(() => {
     const supabase = createClient()
     const channel = supabase
@@ -255,12 +260,8 @@ export function EmailsClient({
         () => refetch(),
       )
       .subscribe()
-    // Realtime is the fast path; poll as a fallback so new mail still shows up
-    // within seconds if a push is missed.
-    const poll = setInterval(refetch, 10_000)
     return () => {
       supabase.removeChannel(channel)
-      clearInterval(poll)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

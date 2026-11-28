@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { STATUS_LABEL, TOPIC_LABEL, SUBJECT_MAX, BODY_MAX, type TicketStatus, type TicketTopic } from "@/lib/tickets"
 import { createTicket, replyToTicket, setTicketClosed } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 export interface TicketListItem {
   id: string
@@ -77,10 +78,7 @@ export function TicketsClient({
   const [filter, setFilter] = useState<"all" | TicketStatus>(isAdmin ? "open" : "all")
 
   // New answers and tickets show up without a reload.
-  useEffect(() => {
-    const id = setInterval(() => router.refresh(), 15_000)
-    return () => clearInterval(id)
-  }, [router])
+  useVisibleInterval(() => router.refresh(), 15_000)
 
   const filtered = tickets.filter((t) => {
     if (filter !== "all" && t.status !== filter) return false

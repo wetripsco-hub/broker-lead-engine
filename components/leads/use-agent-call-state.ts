@@ -38,7 +38,11 @@ export function useAgentCallState(leadId: string, initial: AgentCallState | null
       setState(store.state)
     }
     store.listeners.add(setState)
-    if (!store.timer) store.timer = setInterval(() => refreshStore(leadId), POLL_MS)
+    if (!store.timer) {
+      store.timer = setInterval(() => {
+        if (document.visibilityState === "visible") refreshStore(leadId)
+      }, POLL_MS)
+    }
     const onVisible = () => {
       if (document.visibilityState === "visible") refreshStore(leadId)
     }

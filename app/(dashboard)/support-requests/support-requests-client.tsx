@@ -1,12 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Check } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { resolveSupportRequest } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 export interface SupportRequestRow {
   id: string
@@ -34,10 +35,7 @@ export function SupportRequestsClient({ rows }: { rows: SupportRequestRow[] }) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  useEffect(() => {
-    const id = setInterval(() => router.refresh(), 15_000)
-    return () => clearInterval(id)
-  }, [router])
+  useVisibleInterval(() => router.refresh(), 15_000)
 
   async function resolve(id: string) {
     setBusyId(id)

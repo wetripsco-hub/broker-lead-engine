@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { UserPlus, KeyRound, X, Users, Pencil, Trash2, Award, SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import { formatDay, formatRate, formatUsd } from "@/lib/commission"
 import type { AgentTerms, PayingCounts } from "@/lib/agent-terms"
 import { TermsEditorModal } from "./terms-editor"
 import { createAgent, toggleAgentActive, resetAgentPassword, updateAgent, deleteAgent, setWelcomeTour, setAgentComp, setAgentSms } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 /** Admin view of one agent's earnings (runbook section 4.3). */
 /** Outbound calls the agent made: all time, today (Pakistan time), answered. */
@@ -166,10 +167,7 @@ export function AgentsClient({
   const now = useNow(30_000)
 
   // Online / offline changes without a reload.
-  useEffect(() => {
-    const id = setInterval(() => router.refresh(), 30_000)
-    return () => clearInterval(id)
-  }, [router])
+  useVisibleInterval(() => router.refresh(), 30_000)
 
   const onlineCount = now ? agents.filter((a) => isOnline(a.last_seen_at, a.last_signed_out_at, now)).length : 0
 

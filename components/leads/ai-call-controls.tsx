@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { markAiCallConsent } from "@/app/(dashboard)/leads/actions"
 import { toE164 } from "@/lib/phone"
 import { getCallStatus, resolveTimezone, formatLocalTime } from "@/lib/timezone/broker-time"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 interface AiCallControlsProps {
   leadId: string
@@ -56,11 +57,7 @@ export function AiCallControls(p: AiCallControlsProps) {
 
   // Live status: re-read the page's data every few seconds while a call is
   // in flight (the webhook updates the row; the chip follows).
-  useEffect(() => {
-    if (!callActive) return
-    const t = setInterval(() => router.refresh(), 4000)
-    return () => clearInterval(t)
-  }, [callActive, router])
+  useVisibleInterval(() => router.refresh(), callActive ? 4000 : null)
 
   useEffect(() => {
     setNow(new Date())

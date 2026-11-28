@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { sendInboxSms, markConversationRead, addNumberAsLead, fetchAgentSmsInbox } from "./actions"
+import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 const CHAR_LIMIT = 160
 
@@ -215,6 +216,10 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
     setEvents(data as unknown as RawEvent[])
   }
 
+  // Realtime push is the fast path; poll as a fallback so the inbox still
+  // updates within a few seconds if a push is ever missed or delayed.
+  useVisibleInterval(() => refetch(), 8000)
+
   useEffect(() => {
     requestNotificationPermission()
     const supabase = createClient()
@@ -227,13 +232,8 @@ export function MessagesClient({ initialEvents, isAdmin = true }: { initialEvent
       )
       .subscribe()
 
-    // Realtime push is the fast path; poll as a fallback so the inbox still
-    // updates within a few seconds if a push is ever missed or delayed.
-    const poll = setInterval(refetch, 8000)
-
     return () => {
       supabase.removeChannel(channel)
-      clearInterval(poll)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

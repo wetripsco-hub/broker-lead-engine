@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import {
@@ -81,10 +82,22 @@ function NavLink({
   active: boolean
   badge?: React.ReactNode
 }) {
+  // Prefetch on hover/focus only. Prefetching every sidebar link means every
+  // router.refresh() re-renders all of these dynamic pages on the server.
+  const [warm, setWarm] = useState(false)
+  const warmUp = () => setWarm(true)
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        render={<Link href={href} />}
+        render={
+          <Link
+            href={href}
+            prefetch={warm ? null : false}
+            onMouseEnter={warmUp}
+            onFocus={warmUp}
+            onTouchStart={warmUp}
+          />
+        }
         isActive={active}
         className="relative transition-colors duration-150 ease-[var(--ease-out)] data-[active=true]:font-medium"
       >
