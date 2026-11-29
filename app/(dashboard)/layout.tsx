@@ -6,6 +6,7 @@ import { PageTransition } from "@/components/layout/page-transition"
 import { Toaster } from "@/components/ui/sonner"
 import { PresenceHeartbeat } from "@/components/layout/presence-heartbeat"
 import { EarningsChip } from "@/components/layout/earnings-chip"
+import { TelnyxBalanceChip } from "@/components/layout/telnyx-balance-chip"
 import { Suspense } from "react"
 import { newAgreementsCount } from "@/lib/agreement/admin"
 import type { UserRole } from "@/types/database"
@@ -98,6 +99,12 @@ export default async function DashboardLayout({
           {role !== "admin" && agent && (
             <Suspense fallback={null}>
               <EarningsChip agentId={agent.id} />
+            </Suspense>
+          )}
+          {/* Admin: Telnyx calling/SMS credit left. */}
+          {role === "admin" && (
+            <Suspense fallback={null}>
+              <TelnyxBalanceChip />
             </Suspense>
           )}
         </header>
