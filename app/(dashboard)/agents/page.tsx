@@ -36,6 +36,10 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       onboarding_completed_at: (a.onboarding_completed_at ?? null) as string | null,
       // null = the SMS column is not in the database yet.
       sms_enabled: (a.sms_enabled ?? null) as boolean | null,
+      // undefined = the mic-check column is not in the database yet.
+      mic_checked_at: (a.mic_checked_at === undefined ? undefined : (a.mic_checked_at ?? null)) as string | null | undefined,
+      mic_speech_db: (a.mic_speech_db ?? null) as number | null,
+      mic_noise_db: (a.mic_noise_db ?? null) as number | null,
       last_seen_at: (a.last_seen_at ?? null) as string | null,
       last_signed_out_at: (a.last_signed_out_at ?? null) as string | null,
       last_sign_in_at: lastSignIn.get(a.user_id) ?? null,

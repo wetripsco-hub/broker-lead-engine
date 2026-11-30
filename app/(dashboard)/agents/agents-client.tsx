@@ -4,6 +4,7 @@ import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { UserPlus, KeyRound, X, Users, Pencil, Trash2, Award, SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { micStatus } from "@/lib/mic/check"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { useNow } from "@/lib/timezone/use-now"
@@ -55,6 +56,10 @@ interface Agent {
   onboarding_completed_at: string | null
   /** Admin turned SMS on for this agent. null = column not in the database yet. */
   sms_enabled: boolean | null
+  /** Last passed mic check. null = never, undefined = column not in the database yet. */
+  mic_checked_at?: string | null
+  mic_speech_db: number | null
+  mic_noise_db: number | null
   last_seen_at: string | null
   last_signed_out_at: string | null
   last_sign_in_at: string | null
@@ -63,6 +68,30 @@ interface Agent {
   ip_country: string | null
   ip_city: string | null
   ip_location_at: string | null
+}
+
+/** Admin view of the agent's mic check: passed (with date), never tested, or expired. */
+function MicTile({ agent, now }: { agent: Agent; now: Date | null }) {
+  if (agent.mic_checked_at === undefined) return null
+  const s = micStatus(agent.mic_checked_at, now ?? new Date())
+  const label = !agent.mic_checked_at ? "Not tested" : s.blocked ? "Expired" : "Passed"
+  const tone = !agent.mic_checked_at ? "text-red-600" : s.blocked ? "text-amber-600" : "text-green-700 dark:text-green-400"
+  const when = agent.mic_checked_at
+    ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }).format(new Date(agent.mic_checked_at))
+    : null
+  const levels =
+    agent.mic_speech_db !== null && agent.mic_noise_db !== null
+      ? `Voice ${agent.mic_speech_db} dB, room noise ${agent.mic_noise_db} dB`
+      : "No level saved"
+  return (
+    <div className="rounded-md border px-2.5 py-1.5 flex flex-col justify-center gap-1" title={`${levels}. ${s.blocked ? "Calling is blocked until they pass." : "Can call."}`}>
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Mic</span>
+      <span className={`text-xs font-medium ${tone}`}>
+        {label}
+        {when && <span className="ml-1 font-normal text-muted-foreground">{when}</span>}
+      </span>
+    </div>
+  )
 }
 
 function PresenceLine({ agent, now }: { agent: Agent; now: Date | null }) {
@@ -344,6 +373,7 @@ export function AgentsClient({
                         {a.sms_enabled ? "On" : "Off"}
                       </span>
                     </label>
+                    <MicTile agent={a} now={now} />
                   </div>
 
                   {/* Presence and earnings */}

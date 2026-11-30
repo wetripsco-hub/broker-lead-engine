@@ -194,14 +194,12 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                   active={pathname === "/account"}
                 />
               )}
-              {!isAdmin && (
-                <NavLink
-                  href="/mic-check"
-                  label="Mic check"
-                  icon={Mic}
-                  active={pathname === "/mic-check"}
-                />
-              )}
+              <NavLink
+                href="/mic-check"
+                label="Mic check"
+                icon={Mic}
+                active={pathname === "/mic-check"}
+              />
               {/* Agent view is intentionally limited to Dashboard, Leads, Company, Call script,
                   Messages, Callbacks, Emails, Support and My Account — everything below is admin-only. The server-side
                   page guards are what actually enforce this; hiding the
