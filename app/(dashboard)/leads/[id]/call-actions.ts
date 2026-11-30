@@ -7,6 +7,7 @@ import { toE164 } from "@/lib/phone"
 import { isAdminInDb } from "@/lib/voice-agents/admin-check"
 import { checkCallingWindow } from "@/lib/timezone/calling-window"
 import { checkCallCooldown } from "@/lib/call-cooldown-guard"
+import { micBlockForAgent } from "@/lib/mic/server"
 import { getAgentTimezone } from "@/lib/timezone/viewer-timezone"
 import {
   activeGrant,
@@ -62,6 +63,8 @@ export async function logCallStarted(
     if (!me) return { error: "No agent record for this user", blocked: true }
     // The call is logged under the signed-in agent, whatever id the browser sent.
     callerAgentId = (me as { id: string }).id
+    const micMsg = await micBlockForAgent(user.id)
+    if (micMsg) return { error: micMsg, blocked: true }
     const now = new Date()
 
     const w = checkCallingWindow(leadRow.brokers?.state ?? null, leadRow.brokers?.phone ?? null, now)

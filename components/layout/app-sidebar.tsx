@@ -19,6 +19,7 @@ import {
   LifeBuoy,
   KeyRound,
   UserRound,
+  Mic,
   CircleHelp,
   PlayCircle,
   ScrollText,
@@ -191,6 +192,14 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                   label="My Account"
                   icon={UserRound}
                   active={pathname === "/account"}
+                />
+              )}
+              {!isAdmin && (
+                <NavLink
+                  href="/mic-check"
+                  label="Mic check"
+                  icon={Mic}
+                  active={pathname === "/mic-check"}
                 />
               )}
               {/* Agent view is intentionally limited to Dashboard, Leads, Company, Call script,

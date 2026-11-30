@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { createClient } from "@/lib/supabase/server"
 import { toE164 } from "@/lib/phone"
+import { micBlockForUser } from "@/lib/mic/server"
 
 export async function logDirectCallStarted(
   agentId: string,
@@ -17,6 +18,9 @@ export async function logDirectCallStarted(
 
   const e164 = toE164(phoneNumber)
   if (!e164) return { error: "Invalid phone number" }
+
+  const micMsg = await micBlockForUser(user.id)
+  if (micMsg) return { error: micMsg }
 
   const { data, error } = await (supabase.from("outreach_events") as any)
     .insert({
