@@ -5,6 +5,7 @@ import { AnimatedNumber } from "@/components/ui/animated-number"
 import { Users, TrendingUp, Mail, Phone, MessageSquare, ArrowUpRight, ArrowDownLeft, Clock, Bot } from "lucide-react"
 import { getFollowUps } from "@/lib/follow-up/query"
 import { MyEarnings } from "@/components/earnings/my-earnings"
+import { ACTIVITY_TZ, startOfDayIso, tallyToday, type AgentToday } from "@/lib/activity/today"
 import type { UserRole, OutreachChannel } from "@/types/database"
 
 const CHANNEL_ICON: Record<OutreachChannel, React.ElementType> = {
@@ -120,6 +121,29 @@ export default async function DashboardPage() {
   const openedEmails = emailEvents.filter((e) => (e.open_count ?? 0) > 0).length
   const clickedEmails = emailEvents.filter((e) => (e.click_count ?? 0) > 0).length
 
+  // Admin only: what each agent did today (Pakistan day), outbound calls / SMS / emails.
+  let todayRows: AgentToday[] = []
+  if (role === "admin") {
+    const since = startOfDayIso(new Date())
+    const [{ data: agentRows }, { data: todayRaw }] = await Promise.all([
+      supabase.from("agents").select("id, name"),
+      supabase
+        .from("outreach_events")
+        .select("agent_id, channel, direction, status")
+        .gte("occurred_at", since)
+        .limit(5000),
+    ])
+    todayRows = tallyToday(
+      (agentRows ?? []) as Array<{ id: string; name: string }>,
+      ((todayRaw ?? []) as Array<{ agent_id: string | null; channel: string; direction: string | null; status: string }>).map((e) => ({
+        agentId: e.agent_id,
+        channel: e.channel,
+        direction: e.direction,
+        status: e.status,
+      })),
+    )
+  }
+
   const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—")
 
   const emailStats = [
@@ -214,6 +238,50 @@ export default async function DashboardPage() {
           )
         })}
       </div>
+
+      {role === "admin" && (
+        <Card className="shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">
+              Today&apos;s agent activity{" "}
+              <span className="font-normal text-muted-foreground">
+                ({new Intl.DateTimeFormat("en-GB", { timeZone: ACTIVITY_TZ, day: "numeric", month: "short" }).format(new Date())}, Pakistan time)
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-y bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-4 py-2 text-left font-medium">Agent</th>
+                  <th className="px-4 py-2 text-right font-medium">Calls</th>
+                  <th className="px-4 py-2 text-right font-medium">Answered</th>
+                  <th className="px-4 py-2 text-right font-medium">SMS sent</th>
+                  <th className="px-4 py-2 text-right font-medium">Emails sent</th>
+                  <th className="px-4 py-2 text-right font-medium">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {todayRows.map((r) => (
+                  <tr key={r.agentId} className={r.total === 0 ? "text-muted-foreground" : ""}>
+                    <td className="px-4 py-2 font-medium">{r.name}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{r.calls}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{r.answered}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{r.sms}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{r.emails}</td>
+                    <td className="px-4 py-2 text-right font-semibold tabular-nums">{r.total}</td>
+                  </tr>
+                ))}
+                {todayRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">No agents yet.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Email performance */}
       <div>
