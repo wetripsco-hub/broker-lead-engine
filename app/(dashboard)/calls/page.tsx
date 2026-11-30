@@ -1,12 +1,15 @@
 import Link from "next/link"
 import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { redirect } from "next/navigation"
-import { Mic } from "lucide-react"
+import { Mic, Star } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { isAdminInDb } from "@/lib/voice-agents/admin-check"
 import { Badge } from "@/components/ui/badge"
 import { CallRecordingPlayer } from "@/components/calls/call-recording-player"
+import { CallRating } from "@/components/calls/call-rating"
+import { buildScores, type AgentScore } from "@/lib/calls/rating"
+import { fetchAll } from "@/lib/supabase/fetch-all"
 import { formatPhoneDisplay } from "@/lib/phone"
 import { resolveTimezone } from "@/lib/timezone/broker-time"
 import {
@@ -39,6 +42,8 @@ interface CallRow {
     brokers: { company_name: string | null; mc_number: string | null; state: string | null; phone: string | null } | null
   } | null
 }
+
+type RatingInfo = { rating: number; note: string | null }
 
 const STATUS_LABEL: Record<string, string> = { pending: "Pending", answered: "Answered", no_answer: "No answer", failed: "Failed" }
 
@@ -80,6 +85,28 @@ export default async function CallsPage({
   ])
   const calls = (callsRaw ?? []) as CallRow[]
   const agents = (agentsRaw ?? []) as Array<{ id: string; name: string }>
+
+  // Admin's private star ratings (empty if the table is not there yet): for this page's calls, and for the score board.
+  const pageIds = calls.map((c) => c.id)
+  const [{ data: pageRatingsRaw }, allRatingsRaw, callAgentRows] = await Promise.all([
+    pageIds.length
+      ? (supabase.from("call_ratings") as any).select("event_id, rating, note").in("event_id", pageIds)
+      : Promise.resolve({ data: [] }),
+    fetchAll<any>(() => (supabase.from("call_ratings") as any).select("event_id, rating, outreach_events ( agent_id )").order("event_id")).catch(() => []),
+    fetchAll<any>(() => (supabase.from("outreach_events") as any).select("id, agent_id").eq("channel", "call").order("id")).catch(() => []),
+  ])
+  const ratingByCall = new Map<string, RatingInfo>(
+    ((pageRatingsRaw ?? []) as Array<{ event_id: string; rating: number; note: string | null }>).map((r) => [r.event_id, { rating: r.rating, note: r.note }]),
+  )
+  const callCounts: Record<string, number> = {}
+  for (const r of callAgentRows as Array<{ agent_id: string | null }>) if (r.agent_id) callCounts[r.agent_id] = (callCounts[r.agent_id] ?? 0) + 1
+  const scores = buildScores(
+    agents,
+    callCounts,
+    (allRatingsRaw as Array<{ rating: number; outreach_events: { agent_id: string | null } | null }>)
+      .filter((r) => r.outreach_events?.agent_id)
+      .map((r) => ({ agentId: r.outreach_events!.agent_id as string, rating: r.rating })),
+  )
   const total = (count as number | null) ?? 0
   const lastPage = Math.max(1, Math.ceil(total / CALLS_PER_PAGE))
 
@@ -92,6 +119,8 @@ export default async function CallsPage({
         </p>
       </div>
 
+      <AgentScoreBoard scores={scores} />
+
       <CallFiltersBar filters={filters} agents={agents} />
 
       {error ? (
@@ -101,7 +130,7 @@ export default async function CallsPage({
       ) : (
         <ul className="rounded-lg border bg-card shadow-sm divide-y overflow-hidden">
           {calls.map((call) => (
-            <CallItem key={call.id} call={call} />
+            <CallItem key={call.id} call={call} rating={ratingByCall.get(call.id) ?? null} />
           ))}
         </ul>
       )}
@@ -125,7 +154,49 @@ export default async function CallsPage({
   )
 }
 
-function CallItem({ call }: { call: CallRow }) {
+function Stars({ value }: { value: number | null }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={value === null ? "Not rated" : `${value} out of 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} className={`size-3.5 ${value !== null && n <= Math.round(value) ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30"}`} />
+      ))}
+    </span>
+  )
+}
+
+const LABEL_STYLE: Record<AgentScore["label"], string> = {
+  Good: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+  Average: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+  Weak: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
+  "Not rated": "bg-muted text-muted-foreground",
+}
+
+/** Your private score for each agent: average of the stars you gave their calls, best first. */
+function AgentScoreBoard({ scores }: { scores: AgentScore[] }) {
+  if (scores.length === 0) return null
+  return (
+    <details open className="rounded-lg border bg-card shadow-sm">
+      <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-medium">Agent ratings (only you can see these)</summary>
+      <ul className="divide-y border-t">
+        {scores.map((a) => (
+          <li key={a.agentId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm">
+            <span className="min-w-0 flex-1 basis-40 truncate font-medium">{a.name}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${LABEL_STYLE[a.label]}`}>{a.label}</span>
+            <span className="flex items-center gap-1.5">
+              <Stars value={a.average} />
+              <span className="w-8 text-xs tabular-nums text-muted-foreground">{a.average === null ? "–" : a.average.toFixed(1)}</span>
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {a.rated} of {a.calls} calls rated
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function CallItem({ call, rating }: { call: CallRow; rating: RatingInfo | null }) {
   const broker = call.leads?.brokers ?? null
   const tz = resolveTimezone(broker?.state, broker?.phone ?? call.direct_number)
 
@@ -165,6 +236,8 @@ function CallItem({ call }: { call: CallRow }) {
           No recording
         </p>
       )}
+
+      <CallRating eventId={call.id} initialRating={rating?.rating ?? null} initialNote={rating?.note ?? null} />
 
       {call.ai_summary && <p className="text-xs text-muted-foreground">{call.ai_summary}</p>}
       {call.transcript && (
