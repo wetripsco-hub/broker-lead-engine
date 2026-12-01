@@ -81,6 +81,18 @@ export async function toggleAgentActive(agentId: string, active: boolean): Promi
     .maybeSingle()
   if (!agentRow) return { error: "Agent not found" }
 
+  // Disabling bans the login for good, so it must never hit an admin account or yourself
+  // (that locks the admin out). Enabling is always allowed.
+  if (!active) {
+    const me = await adminUserId()
+    const targetUserId = (agentRow as { user_id: string | null }).user_id
+    if (targetUserId && targetUserId === me) return { error: "You can't disable your own account" }
+    if (targetUserId) {
+      const { data: authUser } = await admin.auth.admin.getUserById(targetUserId)
+      if (authUser?.user?.app_metadata?.role === "admin") return { error: "Admin accounts can't be disabled here" }
+    }
+  }
+
   const { error: banError } = await admin.auth.admin.updateUserById(
     (agentRow as { user_id: string }).user_id,
     { ban_duration: active ? "none" : "87600h" },

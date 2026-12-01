@@ -258,5 +258,18 @@ check("wiring: both call paths check the notice stop", /noticeBlockForUser/.test
   check("practice: score is computed on the server, plausibility enforced", /scoreTranscript\(/.test(pr) && /plausibleReading\(/.test(pr))
 }
 
+{
+  // Disabling an agent must never lock the admin out (it happened once by mistake).
+  const act = src("app/(dashboard)/agents/actions.ts")
+  const toggle = act.slice(act.indexOf("export async function toggleAgentActive"), act.indexOf("export async function setAgentComp"))
+  check(
+    "toggleAgentActive: refuses to disable your own account or any admin, before banning",
+    /if \(!active\)/.test(toggle) &&
+      /own account/.test(toggle) &&
+      /Admin accounts can't be disabled/.test(toggle) &&
+      toggle.indexOf("Admin accounts can't be disabled") < toggle.indexOf("ban_duration"),
+  )
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll passed")
 process.exit(failures ? 1 : 0)
