@@ -1,10 +1,11 @@
 // Admin notices to agents: what shows on the agent's screen and when calls are switched off. Pure, no DB.
 //
-// - Display: "ticker" = scrolling banner on every page; "popup" = must click "I have read this".
+// - Display: "ticker" = scrolling banner on every page; "popup" = must click "I have read this";
+//   "both" = the popup until it is read, and the ticker keeps running as well.
 // - Call stop (outbound calls only) lasts until a time, or until training is finished
 //   (script sections passed + optionally a fresh mic check), or until the admin lifts it.
 
-export type NoticeDisplay = "ticker" | "popup"
+export type NoticeDisplay = "ticker" | "popup" | "both"
 
 export interface NoticeRow {
   id: string
@@ -67,7 +68,7 @@ export function validateNotice(
   if (!message) return { ok: false, error: "Write the message first" }
   if (title.length > TITLE_MAX) return { ok: false, error: `Title is too long (max ${TITLE_MAX} characters)` }
   if (message.length > MESSAGE_MAX) return { ok: false, error: `Message is too long (max ${MESSAGE_MAX} characters)` }
-  if (input.display !== "ticker" && input.display !== "popup") return { ok: false, error: "Choose ticker or popup" }
+  if (input.display !== "ticker" && input.display !== "popup" && input.display !== "both") return { ok: false, error: "Choose popup, ticker or both" }
 
   const choice = BLOCK_CHOICES.find((c) => c.id === input.block)
   if (!choice) return { ok: false, error: "Unknown call-stop choice" }
@@ -201,13 +202,14 @@ export function buildAgentBanner(
   for (const n of [...live].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const block = noticeBlock(n, ctx, fmtTime)
     const blockLine = block.blocked ? block.message : null
-    if (n.display === "popup" && !n.acknowledged_at) {
-      popups.push({ id: n.id, title: n.title, message: n.message, blockLine })
-      continue
-    }
+    const wantsPopup = n.display === "popup" || n.display === "both"
+    const wantsTicker = n.display === "ticker" || n.display === "both"
+    if (wantsPopup && !n.acknowledged_at) popups.push({ id: n.id, title: n.title, message: n.message, blockLine })
+    // A popup-only notice waits for the click; anything else with a ticker (or a call stop) runs in the ticker.
+    if (wantsPopup && !n.acknowledged_at && !wantsTicker) continue
     if (block.blocked) {
       ticker.push({ id: n.id, tone: "block", text: `${n.title}: ${n.message}  —  ${block.message}` })
-    } else if (n.display === "ticker") {
+    } else if (wantsTicker) {
       ticker.push({ id: n.id, tone: "info", text: `${n.title}: ${n.message}` })
     }
   }

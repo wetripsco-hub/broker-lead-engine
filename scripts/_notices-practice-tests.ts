@@ -124,6 +124,13 @@ check("validate: bad block choice rejected", !validateNotice({ ...base, block: "
   check("banner: ticker notice runs in the ticker", b.ticker.some((t) => t.id === "t1" && t.tone === "info"))
   const b2 = buildAgentBanner([ticker, { ...popup, acknowledged_at: hoursFromNow(-1) }], ctx())
   check("banner: after reading, the popup's call stop stays in the ticker (red)", b2.popups.length === 0 && b2.ticker.some((t) => t.id === "p1" && t.tone === "block"), b2)
+  const both = notice({ id: "b1", display: "both", created_at: hoursFromNow(-2) })
+  const bb = buildAgentBanner([both], ctx())
+  check("banner: 'both' shows the popup AND the ticker at the same time", bb.popups.length === 1 && bb.ticker.some((t) => t.id === "b1"), bb)
+  const bb2 = buildAgentBanner([{ ...both, acknowledged_at: hoursFromNow(-1) }], ctx())
+  check("banner: 'both' after reading: popup gone, ticker keeps running", bb2.popups.length === 0 && bb2.ticker.some((t) => t.id === "b1"), bb2)
+  check("validate: 'both' is accepted", validateNotice({ ...base, display: "both" }, SECTIONS, NOW).ok)
+  check("state: 'both' stays active (still showing) after it is read", noticeState({ ...both, acknowledged_at: "x" }, ctx()) === "active")
   const b3 = buildAgentBanner([ticker, { ...popup, acknowledged_at: hoursFromNow(-1), block_calls: false }], ctx())
   check("banner: an acknowledged popup with no stop disappears", !b3.ticker.some((t) => t.id === "p1") && b3.popups.length === 0)
   const b4 = buildAgentBanner([{ ...ticker, ended_at: hoursFromNow(-1) }], ctx())
@@ -247,6 +254,7 @@ check("wiring: both call paths check the notice stop", /noticeBlockForUser/.test
   check("sql: agents can only SELECT their own notices and attempts (writes admin-only)", /agent_notices_select[\s\S]*agent_id = public\.current_agent_id\(\)/.test(sql) && /practice_attempts_select[\s\S]*agent_id = public\.current_agent_id\(\)/.test(sql) && (sql.match(/for all using \(public\.is_admin\(\)\) with check \(public\.is_admin\(\)\)/g) ?? []).length === 3)
   check("sql: templates are admin only", /notice_templates_admin_all/.test(sql) && !/notice_templates_select/.test(sql))
   check("sql: agents can't write their own mic results", /guard_agent_mic_columns/.test(sql) && /mic_checked_at is distinct from old/.test(sql) && /before update on public\.agents/.test(sql))
+  check("sql: display allows ticker, popup and both", /check \(display in \('ticker', 'popup', 'both'\)\)/.test(src("supabase/migrations/20261201000002_notice_display_both.sql")))
   check("sql: a call stop must have an end (time or training)", /block_calls or block_until is not null or block_until_training/.test(sql.replace(/not /, "")) || /not block_calls or block_until is not null or block_until_training/.test(sql))
 }
 {

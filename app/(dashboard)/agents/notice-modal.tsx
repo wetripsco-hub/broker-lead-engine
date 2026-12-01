@@ -16,7 +16,7 @@ export interface NoticeView {
   id: string
   title: string
   message: string
-  display: "ticker" | "popup"
+  display: "ticker" | "popup" | "both"
   created_at: string
   acknowledged_at: string | null
   state: NoticeState
@@ -62,7 +62,7 @@ export function NoticeModal({
 }) {
   const [title, setTitle] = useState("")
   const [message, setMessage] = useState(prefillMessage ?? "")
-  const [display, setDisplay] = useState<"ticker" | "popup">("popup")
+  const [display, setDisplay] = useState<"ticker" | "popup" | "both">("both")
   const [block, setBlock] = useState<string>("none")
   const [picked, setPicked] = useState<string[]>([])
   const [requireMic, setRequireMic] = useState(true)
@@ -152,6 +152,12 @@ export function NoticeModal({
         <fieldset className="space-y-1.5">
           <legend className="text-xs text-muted-foreground">How it shows on the agent&apos;s screen</legend>
           <label className="flex items-start gap-2">
+            <input type="radio" name="notice-display" className="mt-0.5 accent-primary" checked={display === "both"} onChange={() => setDisplay("both")} />
+            <span>
+              <span className="font-medium">Both</span> <span className="text-xs text-muted-foreground">— popup until they click &quot;I have read this&quot;, and the ticker keeps running after</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
             <input type="radio" name="notice-display" className="mt-0.5 accent-primary" checked={display === "popup"} onChange={() => setDisplay("popup")} />
             <span>
               <span className="font-medium">Popup</span> <span className="text-xs text-muted-foreground">— on every page until they click &quot;I have read this&quot;</span>
@@ -231,8 +237,8 @@ export function NoticeModal({
                   <span className="text-sm font-medium">{n.title}</span>
                   <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${STATE_LABEL[n.state].cls}`}>{STATE_LABEL[n.state].text}</span>
                   <span className="text-[11px] text-muted-foreground">
-                    {n.display === "popup" ? "Popup" : "Ticker"} · {formatPkt(n.created_at)}
-                    {n.display === "popup" && n.state !== "ended" && (n.acknowledged_at ? ` · read ${formatPkt(n.acknowledged_at)}` : " · not read yet")}
+                    {n.display === "popup" ? "Popup" : n.display === "both" ? "Popup + ticker" : "Ticker"} · {formatPkt(n.created_at)}
+                    {(n.display === "popup" || n.display === "both") && n.state !== "ended" && (n.acknowledged_at ? ` · read ${formatPkt(n.acknowledged_at)}` : " · not read yet")}
                   </span>
                 </div>
                 <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground">{n.message}</p>

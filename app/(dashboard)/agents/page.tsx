@@ -164,7 +164,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       id: n.id,
       title: n.title,
       message: n.message,
-      display: n.display === "popup" ? "popup" : "ticker",
+      display: n.display === "popup" ? "popup" : n.display === "both" ? "both" : "ticker",
       created_at: n.created_at,
       acknowledged_at: n.acknowledged_at,
       state: noticeState(n, ctx),
