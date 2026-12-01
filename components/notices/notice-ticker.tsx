@@ -21,7 +21,7 @@ export function NoticeTicker({ items }: { items: TickerItem[] }) {
   const Icon = blocked ? TriangleAlert : Megaphone
 
   return (
-    <div role="region" aria-label="Notice from admin" className={`ticker flex items-center gap-2 border-b px-3 py-1.5 text-sm font-medium ${tone}`}>
+    <div role="region" aria-label="Notice from admin" className={`ticker flex w-full max-w-full min-w-0 items-center overflow-hidden gap-2 border-b px-3 py-1.5 text-sm font-medium ${tone}`}>
       <Icon className="size-4 shrink-0" aria-hidden />
       <p className="sr-only">{text}</p>
       <div className="min-w-0 flex-1 overflow-hidden" aria-hidden>

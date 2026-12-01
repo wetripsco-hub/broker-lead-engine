@@ -93,7 +93,7 @@ export default async function DashboardLayout({
         agreementsCount={agreementsCount}
         callbacksCount={(callbacksCount as number | null) ?? 0}
       />
-      <main className="flex flex-1 flex-col min-h-screen">
+      <main className="flex min-w-0 flex-1 flex-col min-h-screen overflow-x-hidden">
         {/* Agents: the admin's notices (ticker across the top, popups). */}
         {role !== "admin" && agent && (
           <Suspense fallback={null}>
