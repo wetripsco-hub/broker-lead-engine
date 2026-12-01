@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server"
 import { MicCheck } from "@/components/mic/mic-check"
-import { MIC_CHECK_VALID_DAYS, micStatus } from "@/lib/mic/check"
+import { MIC_CHECK_VALID_DAYS, MIC_RATING_LABEL, micStatus, type MicRating } from "@/lib/mic/check"
 
 export default async function MicCheckPage() {
   const supabase = await createClient()
@@ -10,7 +10,7 @@ export default async function MicCheckPage() {
   const { data: agentRaw } = user
     ? await (supabase.from("agents") as any).select("*").eq("user_id", user.id).maybeSingle()
     : { data: null }
-  const agent = agentRaw as { mic_checked_at?: string | null } | null
+  const agent = agentRaw as { mic_checked_at?: string | null; mic_rating?: string | null } | null
   const status = micStatus(agent?.mic_checked_at, new Date())
   const passedOn = agent?.mic_checked_at
     ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" }).format(new Date(agent.mic_checked_at))
@@ -27,7 +27,7 @@ export default async function MicCheckPage() {
 
       {passedOn && !status.blocked && (
         <p className="rounded-md border border-green-600/30 bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950/30 dark:text-green-300">
-          You passed on {passedOn} (Pakistan time). You can call.
+          You passed on {passedOn} (Pakistan time). You can call.{agent?.mic_rating && (agent.mic_rating === "good" || agent.mic_rating === "okay" || agent.mic_rating === "poor") && ` Microphone quality: ${MIC_RATING_LABEL[agent.mic_rating as MicRating]}.`}
         </p>
       )}
       {status.blocked && (

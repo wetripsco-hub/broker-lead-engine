@@ -178,3 +178,21 @@
     animation-duration: 1ms;
   }
 }
+/* Admin notice ticker (agents): scrolls right-to-left, pauses on hover, static when motion is reduced. */
+@keyframes ticker-scroll {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: ticker-scroll var(--ticker-duration, 40s) linear infinite;
+}
+.ticker:hover .ticker-track,
+.ticker:focus-within .ticker-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; width: auto; flex-wrap: wrap; white-space: normal; }
+  .ticker-dup { display: none; }
+}

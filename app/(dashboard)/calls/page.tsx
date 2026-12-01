@@ -37,6 +37,7 @@ interface CallRow {
   ai_summary: string | null
   direct_number: string | null
   lead_id: string | null
+  agent_id: string | null
   agents: { name: string } | null
   leads: {
     brokers: { company_name: string | null; mc_number: string | null; state: string | null; phone: string | null } | null
@@ -66,7 +67,7 @@ export default async function CallsPage({
 
   let query = (supabase.from("outreach_events") as any)
     .select(
-      "id, occurred_at, status, disposition, message_body, recording_path, recording_seconds, transcript, ai_summary, direct_number, lead_id, agents ( name ), leads ( brokers ( company_name, mc_number, state, phone ) )",
+      "id, occurred_at, status, disposition, message_body, recording_path, recording_seconds, transcript, ai_summary, direct_number, lead_id, agent_id, agents ( name ), leads ( brokers ( company_name, mc_number, state, phone ) )",
       { count: "exact" },
     )
     .eq("channel", "call")
@@ -219,7 +220,18 @@ function CallItem({ call, rating }: { call: CallRow; rating: RatingInfo | null }
           {call.lead_id && broker?.mc_number && <p className="text-xs text-muted-foreground">MC {broker.mc_number}</p>}
         </div>
 
-        <p className="truncate text-muted-foreground">{call.agents?.name ?? "Agent"}</p>
+        <div className="min-w-0">
+          <p className="truncate text-muted-foreground">{call.agents?.name ?? "Agent"}</p>
+          {call.agent_id && (
+            <Link
+              href={`/agents?notice=${call.agent_id}&about=${encodeURIComponent(`About your call on ${formatPktTime(call.occurred_at)}: `)}`}
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              title="Send this agent a notice (ticker or popup), optionally stopping their calls"
+            >
+              Send notice
+            </Link>
+          )}
+        </div>
         <p className="tabular-nums text-muted-foreground">{formatCallDuration(callSeconds(call))}</p>
 
         <div className="flex flex-wrap items-center gap-1.5">

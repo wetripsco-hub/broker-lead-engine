@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { judgeMic } from "@/lib/mic/check"
+import { judgeMic, rateMic } from "@/lib/mic/check"
 
 /** Saves a passing mic check for the signed-in agent. The pass/fail rule runs here, not in the browser. */
 export async function recordMicCheck(levels: { speechDb: number; noiseDb: number; clippedFraction: number }): Promise<{ error: string | null }> {
@@ -23,6 +23,8 @@ export async function recordMicCheck(levels: { speechDb: number; noiseDb: number
       mic_checked_at: new Date().toISOString(),
       mic_speech_db: Math.round(levels.speechDb * 10) / 10,
       mic_noise_db: Math.round(levels.noiseDb * 10) / 10,
+      mic_rating: rateMic(levels).rating,
+      mic_rated_at: new Date().toISOString(),
     })
     .eq("user_id", user.id)
   if (error) return { error: /mic_/.test(error.message) ? "Mic check is not set up in the database yet." : error.message }

@@ -74,3 +74,39 @@ export function micStatus(checkedAt: string | null | undefined, now: Date): MicS
   if (!(ageDays <= MIC_CHECK_VALID_DAYS)) return { blocked: true, message: "Your mic check has expired. Open Mic check in the menu and test again." }
   return { blocked: false, message: null }
 }
+
+// ── Rating (Good / Okay / Poor) and live hints ──────────────────────────────
+
+export type MicRating = "good" | "okay" | "poor"
+
+export const MIC_RATING_LABEL: Record<MicRating, string> = { good: "Good", okay: "Okay", poor: "Poor" }
+
+/**
+ * Poor = the pass/fail test fails. Good = comfortably loud, quiet room and no clipping.
+ * Okay = passes but marginal (a headset or a quieter room would be better).
+ */
+export function rateMic(l: MicLevels): { rating: MicRating; message: string } {
+  const verdict = judgeMic(l)
+  if (!verdict.pass) return { rating: "poor", message: verdict.message }
+  const margin = l.speechDb - l.noiseDb
+  const good = l.speechDb >= -30 && l.speechDb <= -12 && margin >= 28 && l.clippedFraction <= 0.005
+  return good
+    ? { rating: "good", message: "Your microphone sounds clear. Good." }
+    : { rating: "okay", message: "Your microphone works, but it is not ideal. A headset with a boom microphone in a quiet room would sound better to brokers." }
+}
+
+export type LiveMicHint = "silent" | "quiet" | "good" | "loud"
+
+/** While the agent speaks: what the recent voice level (dBFS) says. */
+export function liveMicHint(recentDb: number): { hint: LiveMicHint; message: string } {
+  if (!Number.isFinite(recentDb) || recentDb < -55) return { hint: "silent", message: "We can't hear you. Check that your microphone is on and not muted." }
+  if (recentDb < -38) return { hint: "quiet", message: "Too quiet. Move the microphone closer to your mouth." }
+  if (recentDb > -8) return { hint: "loud", message: "Too loud. Move back a little or lower the input volume." }
+  return { hint: "good", message: "Good level." }
+}
+
+/** Level of the bar for a dBFS value: -60 → 0, 0 → 1. */
+export function dbToMeter(db: number): number {
+  if (!Number.isFinite(db)) return 0
+  return Math.max(0, Math.min(1, (db + 60) / 60))
+}

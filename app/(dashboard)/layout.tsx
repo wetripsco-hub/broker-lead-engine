@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { PresenceHeartbeat } from "@/components/layout/presence-heartbeat"
 import { EarningsChip } from "@/components/layout/earnings-chip"
 import { TelnyxBalanceChip } from "@/components/layout/telnyx-balance-chip"
+import { AgentNotices } from "@/components/notices/agent-notices"
 import { Suspense } from "react"
 import { newAgreementsCount } from "@/lib/agreement/admin"
 import type { UserRole } from "@/types/database"
@@ -93,6 +94,12 @@ export default async function DashboardLayout({
         callbacksCount={(callbacksCount as number | null) ?? 0}
       />
       <main className="flex flex-1 flex-col min-h-screen">
+        {/* Agents: the admin's notices (ticker across the top, popups). */}
+        {role !== "admin" && agent && (
+          <Suspense fallback={null}>
+            <AgentNotices agentId={agent.id} />
+          </Suspense>
+        )}
         <header className="flex items-center h-12 px-4 border-b shrink-0">
           <SidebarTrigger className="-ml-2 size-10 md:-ml-1 md:size-7" />
           {/* Agents: level + balance on every page (admins have no earnings). */}

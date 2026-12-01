@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { UserPlus, KeyRound, X, Users, Pencil, Trash2, Award, SlidersHorizontal } from "lucide-react"
+import { UserPlus, KeyRound, X, Users, Pencil, Trash2, Award, SlidersHorizontal, Megaphone } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { micStatus } from "@/lib/mic/check"
+import { micStatus, MIC_RATING_LABEL, type MicRating } from "@/lib/mic/check"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { useNow } from "@/lib/timezone/use-now"
@@ -14,11 +14,21 @@ import { describeLocation } from "@/lib/timezone/viewer-location"
 import { formatDay, formatRate, formatUsd } from "@/lib/commission"
 import type { AgentTerms, PayingCounts } from "@/lib/agent-terms"
 import { TermsEditorModal } from "./terms-editor"
+import { NoticeModal, type NoticeTemplate, type NoticeView, type SectionOption } from "./notice-modal"
 import { createAgent, toggleAgentActive, resetAgentPassword, updateAgent, deleteAgent, setWelcomeTour, setAgentComp, setAgentSms } from "./actions"
 import { useVisibleInterval } from "@/hooks/use-visible-interval"
 
 /** Admin view of one agent's earnings (runbook section 4.3). */
 /** Outbound calls the agent made: all time, today (Pakistan time), answered. */
+/** Script practice summary for the admin (Script practice page results). */
+export interface AgentPracticeBrief {
+  attempts: number
+  passedItems: number
+  totalItems: number
+  lastAt: string | null
+  lastAccuracy: number | null
+}
+
 export interface AgentCallCounts {
   total: number
   today: number
@@ -60,6 +70,8 @@ interface Agent {
   mic_checked_at?: string | null
   mic_speech_db: number | null
   mic_noise_db: number | null
+  /** Good / Okay / Poor from the last mic test or practice. */
+  mic_rating?: string | null
   last_seen_at: string | null
   last_signed_out_at: string | null
   last_sign_in_at: string | null
@@ -89,6 +101,33 @@ function MicTile({ agent, now }: { agent: Agent; now: Date | null }) {
       <span className={`text-xs font-medium ${tone}`}>
         {label}
         {when && <span className="ml-1 font-normal text-muted-foreground">{when}</span>}
+      </span>
+      {agent.mic_rating && (agent.mic_rating === "good" || agent.mic_rating === "okay" || agent.mic_rating === "poor") && (
+        <span className={`text-[11px] font-medium ${agent.mic_rating === "poor" ? "text-red-600" : agent.mic_rating === "okay" ? "text-amber-600" : "text-green-700 dark:text-green-400"}`}>
+          Quality: {MIC_RATING_LABEL[agent.mic_rating as MicRating]}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Admin view of the agent's script practice: parts passed, attempts, last score. */
+function PracticeTile({ p }: { p: AgentPracticeBrief | undefined }) {
+  if (!p) return null
+  const when = p.lastAt
+    ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Karachi" }).format(new Date(p.lastAt))
+    : null
+  return (
+    <div
+      className="rounded-md border px-2.5 py-1.5 flex flex-col justify-center gap-1"
+      title="Script practice: script parts the agent has passed (85% or more) out of all parts, and their latest score."
+    >
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Practice</span>
+      <span className="text-xs font-medium tabular-nums">
+        {p.passedItems}/{p.totalItems} parts
+        <span className="ml-1 font-normal text-muted-foreground">
+          {p.attempts === 0 ? "· not started" : `· ${p.attempts} tries${p.lastAccuracy !== null ? ` · last ${Math.round(p.lastAccuracy * 100)}%` : ""}${when ? ` (${when})` : ""}`}
+        </span>
       </span>
     </div>
   )
@@ -161,7 +200,21 @@ export function AgentsClient({
   earnings = {},
   defaultTerms,
   prefill = null,
+  notices = {},
+  noticeTemplates = [],
+  noticeSections = [],
+  practice = {},
+  openNoticeFor = null,
+  noticePrefill = null,
 }: {
+  notices?: Record<string, NoticeView[]>
+  noticeTemplates?: NoticeTemplate[]
+  noticeSections?: SectionOption[]
+  practice?: Record<string, AgentPracticeBrief>
+  /** Agent id to open the notice form for (link from Call Reviews). */
+  openNoticeFor?: string | null
+  /** Text to start that notice with. */
+  noticePrefill?: string | null
   prefill?: { agreementId: string; name: string; email: string } | null
   agents: Agent[]
   leadCounts: Record<string, number>
@@ -172,6 +225,7 @@ export function AgentsClient({
   const [compFor, setCompFor] = useState<Agent | null>(null)
   const [termsFor, setTermsFor] = useState<Agent | null>(null)
   const [defaultOpen, setDefaultOpen] = useState(false)
+  const [noticeFor, setNoticeFor] = useState<Agent | null>(() => agents.find((a) => a.id === openNoticeFor) ?? null)
   const salaryEligible = agents.filter((a) => earnings[a.id]?.salaryEligible)
   const [addOpen, setAddOpen] = useState(!!prefill)
   const [resetFor, setResetFor] = useState<Agent | null>(null)
@@ -301,6 +355,11 @@ export function AgentsClient({
                         >
                           {a.active ? "Active" : "Disabled"}
                         </span>
+                        {(notices[a.id] ?? []).some((n) => n.state === "calls_off") ? (
+                          <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded-full font-medium bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">Calls off</span>
+                        ) : (notices[a.id] ?? []).some((n) => n.state === "active") ? (
+                          <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Notice showing</span>
+                        ) : null}
                         {earnings[a.id]?.salaryEligible && (
                           <span className="shrink-0 inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
                             <Award className="size-3" aria-hidden />
@@ -313,6 +372,10 @@ export function AgentsClient({
                     <div className="flex items-center gap-1 shrink-0">
                       <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => handleToggle(a)}>
                         {busy ? "…" : a.active ? "Disable" : "Enable"}
+                      </Button>
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5" onClick={() => setNoticeFor(a)} title="Send a notice (ticker or popup) and optionally stop calls">
+                        <Megaphone className="size-3" />
+                        <span className="hidden sm:inline">Notice</span>
                       </Button>
                       <Button variant="ghost" size="sm" className="h-7 text-xs gap-1.5" onClick={() => setResetFor(a)} title="Reset password">
                         <KeyRound className="size-3" />
@@ -374,6 +437,7 @@ export function AgentsClient({
                       </span>
                     </label>
                     <MicTile agent={a} now={now} />
+                    <PracticeTile p={practice[a.id]} />
                   </div>
 
                   {/* Presence and earnings */}
@@ -391,6 +455,16 @@ export function AgentsClient({
       )}
       {termsFor && earnings[termsFor.id] && (
         <TermsEditorModal agent={termsFor} terms={earnings[termsFor.id].terms} defaultTerms={defaultTerms} onClose={() => setTermsFor(null)} />
+      )}
+      {noticeFor && (
+        <NoticeModal
+          agent={noticeFor}
+          notices={notices[noticeFor.id] ?? []}
+          templates={noticeTemplates}
+          sections={noticeSections}
+          prefillMessage={noticePrefill ?? undefined}
+          onClose={() => setNoticeFor(null)}
+        />
       )}
       {defaultOpen && defaultTerms && <TermsEditorModal terms={defaultTerms} onClose={() => setDefaultOpen(false)} />}
       {addOpen && (

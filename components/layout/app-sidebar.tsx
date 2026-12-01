@@ -3,6 +3,7 @@
 import { HoverPrefetchLink } from "@/components/hover-prefetch-link"
 import { usePathname, useRouter } from "next/navigation"
 import {
+  GraduationCap,
   LayoutDashboard,
   Users,
   RefreshCw,
@@ -192,6 +193,14 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                   label="My Account"
                   icon={UserRound}
                   active={pathname === "/account"}
+                />
+              )}
+              {!isAdmin && (
+                <NavLink
+                  href="/practice"
+                  label="Script practice"
+                  icon={GraduationCap}
+                  active={pathname === "/practice"}
                 />
               )}
               <NavLink

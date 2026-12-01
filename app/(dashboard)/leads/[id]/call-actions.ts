@@ -8,6 +8,7 @@ import { isAdminInDb } from "@/lib/voice-agents/admin-check"
 import { checkCallingWindow } from "@/lib/timezone/calling-window"
 import { checkCallCooldown } from "@/lib/call-cooldown-guard"
 import { micBlockForAgent } from "@/lib/mic/server"
+import { noticeBlockForAgent } from "@/lib/notices-server"
 import { getAgentTimezone } from "@/lib/timezone/viewer-timezone"
 import {
   activeGrant,
@@ -65,6 +66,8 @@ export async function logCallStarted(
     callerAgentId = (me as { id: string }).id
     const micMsg = await micBlockForAgent(user.id)
     if (micMsg) return { error: micMsg, blocked: true }
+    const noticeMsg = await noticeBlockForAgent(callerAgentId)
+    if (noticeMsg) return { error: noticeMsg, blocked: true }
     const now = new Date()
 
     const w = checkCallingWindow(leadRow.brokers?.state ?? null, leadRow.brokers?.phone ?? null, now)

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Check, Mic, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { judgeMic, levelsFromFrames, type MicVerdict } from "@/lib/mic/check"
+import { judgeMic, levelsFromFrames, rateMic, type MicVerdict } from "@/lib/mic/check"
 import { recordMicCheck } from "@/app/(dashboard)/mic-check/actions"
 
 const QUIET_MS = 2500
@@ -81,7 +81,9 @@ export function MicCheck() {
         cleanup()
         stopRef.current = () => {}
         const levels = levelsFromFrames(quiet, speech, clipped)
-        const v = judgeMic(levels)
+        const judged = judgeMic(levels)
+        // A pass also says how good the microphone is (Good / Okay), with advice when it is only okay.
+        const v = judged.pass ? { ...judged, message: rateMic(levels).message } : judged
         setVerdict(v)
         setPhase("done")
         if (v.pass) {
