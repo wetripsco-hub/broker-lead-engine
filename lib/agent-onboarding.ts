@@ -5,7 +5,7 @@ export const PORTAL_URL = "https://sell.loadlinkers.co"
 
 export const MIN_LEADS = 0
 export const MAX_LEADS = 200
-export const DEFAULT_LEADS = 30
+export const DEFAULT_LEADS = 10
 
 /** Name of the template (Recruiter > Templates) that overrides the built-in wording. */
 export const CREDENTIALS_TEMPLATE_NAME = "credentials"
@@ -68,7 +68,7 @@ Feedback
 Please share feedback on the leads you call (for example, wrong numbers, interested brokers, or not-interested replies). This helps us improve your lead quality.
 
 Payouts
-Commissions are paid on the 15th of each month.
+Commissions are paid on the 15th of each month. {{payout_line}}
 
 If you have any issue logging in, reply to this email.
 
@@ -80,11 +80,20 @@ export interface CredentialsVars {
   loginId: string
   password: string
   leads: number
+  /** The country they signed with. */
+  country?: string
+}
+
+/** Nigeria is paid by bank transfer only; everyone else picks a method in the portal. */
+export function payoutLineFor(country: string | undefined): string {
+  return /^\s*nigeria\s*$/i.test(country ?? "")
+    ? "Payouts to Nigeria are made by bank transfer, and you enter your bank details in the portal."
+    : "You enter your payment details in the agent portal."
 }
 
 const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || "there"
 
-/** Fills {{first_name}}, {{name}}, {{login_id}}, {{password}}, {{portal_url}}, {{leads}}, {{leads_block}}. */
+/** Fills {{first_name}}, {{name}}, {{login_id}}, {{password}}, {{portal_url}}, {{leads}}, {{leads_block}}, {{payout_line}}. */
 export function renderCredentialsEmail(text: string, v: CredentialsVars): string {
   const leadsBlock =
     v.leads > 0
@@ -98,6 +107,7 @@ export function renderCredentialsEmail(text: string, v: CredentialsVars): string
     portal_url: PORTAL_URL,
     leads: String(v.leads),
     leads_block: leadsBlock,
+    payout_line: payoutLineFor(v.country),
   }
   return text
     .replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k: string) => (k.toLowerCase() in map ? map[k.toLowerCase()] : m))

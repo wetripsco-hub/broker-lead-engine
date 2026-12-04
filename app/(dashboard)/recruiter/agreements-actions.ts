@@ -16,7 +16,7 @@ import {
   validateLeadCount,
   validatePassword,
 } from "@/lib/agent-onboarding"
-import { inviteLink, withInviteLink } from "@/lib/agreement/recruit"
+import { inviteLink, INVITE_SUBJECT, withInviteLink } from "@/lib/agreement/recruit"
 import { sendRecruitReply } from "./actions"
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -69,7 +69,8 @@ export async function sendAgreementInvite(recruitId: string, body: string): Prom
     const { error: saveError } = await (admin.from("recruits") as any).update({ agreement_token: token }).eq("id", recruitId)
     if (saveError) return { error: saveError.message }
   }
-  const sent = await sendRecruitReply(recruitId, "", withInviteLink(body, inviteLink(token)))
+  const { count } = await (admin.from("recruit_messages") as any).select("id", { count: "exact", head: true }).eq("recruit_id", recruitId)
+  const sent = await sendRecruitReply(recruitId, count ? "" : INVITE_SUBJECT, withInviteLink(body, inviteLink(token)))
   if (sent.error) return sent
   const { error: markError } = await (admin.from("recruits") as any)
     .update({ agreement_sent_at: new Date().toISOString(), agreement_declined_at: null, agreement_decline_reason: null })
@@ -106,7 +107,7 @@ export async function onboardAgentFromAgreement(id: string, leadCountRaw: number
 
   const admin = createAdminClient()
   const { data: row } = await (admin.from("agent_agreements") as any).select("*").eq("id", id).maybeSingle()
-  const sig = row as { id: string; full_name: string; email: string; status: string; recruit_id?: string | null } | null
+  const sig = row as { id: string; full_name: string; email: string; country: string; status: string; recruit_id?: string | null } | null
   if (!sig) return { error: "Signature not found" }
   if (sig.status !== "signed") return { error: "This signature was already handled." }
 
@@ -173,7 +174,7 @@ export async function onboardAgentFromAgreement(id: string, leadCountRaw: number
     .ilike("name", CREDENTIALS_TEMPLATE_NAME)
     .limit(1)
     .maybeSingle()
-  const vars = { name: sig.full_name, loginId, password: pw.value, leads: leadsAssigned }
+  const vars = { name: sig.full_name, loginId, password: pw.value, leads: leadsAssigned, country: sig.country }
   const subject = renderCredentialsEmail((tpl as { subject: string } | null)?.subject || DEFAULT_CREDENTIALS_SUBJECT, vars)
   const text = renderCredentialsEmail((tpl as { body: string } | null)?.body || DEFAULT_CREDENTIALS_BODY, vars)
   let emailed = false
