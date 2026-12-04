@@ -24,6 +24,10 @@ export interface Recruit {
   follow_up_due_at: string | null
   agent_id: string | null
   created_at: string
+  agreement_token?: string | null
+  agreement_sent_at?: string | null
+  agreement_declined_at?: string | null
+  agreement_decline_reason?: string | null
 }
 
 export interface RecruitTemplate {

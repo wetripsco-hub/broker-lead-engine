@@ -15,7 +15,7 @@ interface Signed {
   version: string
 }
 
-export function SignForm({ doc }: { doc: AgreementDoc }) {
+export function SignForm({ doc, invite }: { doc: AgreementDoc; invite?: string | null }) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [country, setCountry] = useState("")
@@ -49,6 +49,7 @@ export function SignForm({ doc }: { doc: AgreementDoc }) {
           version: doc.version,
           agreed: true,
           website,
+          invite: invite ?? undefined,
         }),
       })
       const j = await res.json().catch(() => ({}))

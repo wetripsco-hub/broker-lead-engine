@@ -1,8 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { Send, UserPlus, X } from "lucide-react"
+import { Send, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,16 +13,38 @@ import { renderTemplate } from "@/lib/recruiter/template"
 import { createAgent } from "@/app/(dashboard)/agents/actions"
 import { linkHiredRecruit, loadThread, saveRecruitNotes, sendRecruitReply, setRecruitStage } from "./actions"
 import { MediaCard } from "./media-card"
+import { AgreementBar } from "./agreement-bar"
+import type { AgreementRow } from "@/lib/agreement/format"
+import { agreementFor, agreementState, AGREEMENT_STATE_LABEL, type RecruitAgreementState } from "@/lib/agreement/recruit"
 import { StageBadge } from "./stage-badge"
 import { RECRUIT_STAGES, STAGE_LABEL, type Recruit, type RecruitStage, type RecruitTemplate, type ThreadData } from "./types"
 
-type Filter = "all" | "replied" | "no_reply" | "follow_up"
+type Filter = "all" | "replied" | "no_reply" | "follow_up" | "agreement"
 
-export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recruit[]; templates: RecruitTemplate[]; smtpReady: boolean }) {
+const AGREEMENT_PILL: Record<RecruitAgreementState, string> = {
+  none: "",
+  not_signed: "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200",
+  declined: "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300",
+  signed: "bg-emerald-600 text-white",
+  account_created: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+  rejected: "bg-muted text-muted-foreground",
+}
+
+export function InboxPanel({ recruits, templates, smtpReady, agreements }: { recruits: Recruit[]; templates: RecruitTemplate[]; smtpReady: boolean; agreements: AgreementRow[] }) {
   const [filter, setFilter] = useState<Filter>("replied")
   const [q, setQ] = useState("")
   const [activeId, setActiveId] = useState<string | null>(null)
   const [readIds, setReadIds] = useState<Set<string>>(new Set())
+
+  const agreementOf = useMemo(() => {
+    const m = new Map<string, { row: AgreementRow | null; state: RecruitAgreementState }>()
+    for (const r of recruits) {
+      const row = agreementFor(r, agreements)
+      m.set(r.id, { row, state: agreementState(r, row) })
+    }
+    return m
+  }, [recruits, agreements])
+  const toCreate = recruits.filter((r) => agreementOf.get(r.id)?.state === "signed").length
 
   const list = useMemo(() => {
     const now = Date.now()
@@ -30,13 +52,14 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
     return recruits
       .filter((r) => {
         if (s && !r.name.toLowerCase().includes(s) && !r.email.includes(s)) return false
+        if (filter === "agreement") return agreementOf.get(r.id)?.state !== "none"
         if (filter === "replied") return !!r.last_reply_at
         if (filter === "no_reply") return !!r.last_emailed_at && !r.last_reply_at
         if (filter === "follow_up") return !r.last_reply_at && !!r.follow_up_due_at && new Date(r.follow_up_due_at).getTime() <= now
         return true
       })
-      .sort((a, b) => (b.last_reply_at ?? b.last_emailed_at ?? b.created_at).localeCompare(a.last_reply_at ?? a.last_emailed_at ?? a.created_at))
-  }, [recruits, filter, q])
+      .sort((a, b) => (filter === "agreement" ? Number(agreementOf.get(b.id)?.state === "signed") - Number(agreementOf.get(a.id)?.state === "signed") : 0) || (b.last_reply_at ?? b.last_emailed_at ?? b.created_at).localeCompare(a.last_reply_at ?? a.last_emailed_at ?? a.created_at))
+  }, [recruits, filter, q, agreementOf])
 
   const active = recruits.find((r) => r.id === activeId) ?? null
 
@@ -51,6 +74,7 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
                 ["replied", "Replied"],
                 ["no_reply", "No reply"],
                 ["follow_up", "Follow-up due"],
+                ["agreement", toCreate ? `Agreement (${toCreate} signed)` : "Agreement"],
                 ["all", "All"],
               ] as const
             ).map(([id, label]) => (
@@ -71,6 +95,7 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
           {list.length === 0 && <li className="p-6 text-center text-xs text-muted-foreground">Nothing here.</li>}
           {list.slice(0, 500).map((r) => {
             const unread = r.unread && !readIds.has(r.id)
+            const state = agreementOf.get(r.id)?.state ?? "none"
             return (
               <li key={r.id}>
                 <button
@@ -88,7 +113,12 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
                     <span className={cn("block text-sm truncate", unread && "font-semibold")}>{r.name || r.email}</span>
                     <span className="block text-xs text-muted-foreground truncate">{r.email}</span>
                   </span>
-                  <StageBadge stage={r.stage} />
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <StageBadge stage={r.stage} />
+                    {state !== "none" && (
+                      <span className={cn("whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium", AGREEMENT_PILL[state])}>{AGREEMENT_STATE_LABEL[state]}</span>
+                    )}
+                  </span>
                 </button>
               </li>
             )
@@ -98,7 +128,7 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
 
       <div className={cn("rounded-lg border bg-card min-h-0", !active && "hidden md:block")}>
         {active ? (
-          <Thread key={active.id} recruit={active} templates={templates} smtpReady={smtpReady} onBack={() => setActiveId(null)} />
+          <Thread key={active.id} recruit={active} agreement={agreementOf.get(active.id)?.row ?? null} templates={templates} smtpReady={smtpReady} onBack={() => setActiveId(null)} />
         ) : (
           <div className="h-full grid place-items-center p-10 text-sm text-muted-foreground">Pick a recruit to see the conversation.</div>
         )}
@@ -107,7 +137,7 @@ export function InboxPanel({ recruits, templates, smtpReady }: { recruits: Recru
   )
 }
 
-function Thread({ recruit, templates, smtpReady, onBack }: { recruit: Recruit; templates: RecruitTemplate[]; smtpReady: boolean; onBack: () => void }) {
+function Thread({ recruit, agreement, templates, smtpReady, onBack }: { recruit: Recruit; agreement: AgreementRow | null; templates: RecruitTemplate[]; smtpReady: boolean; onBack: () => void }) {
   const [data, setData] = useState<ThreadData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [stage, setStage] = useState<RecruitStage>(recruit.stage)
@@ -129,6 +159,8 @@ function Thread({ recruit, templates, smtpReady, onBack }: { recruit: Recruit; t
   useEffect(() => {
     load()
   }, [load])
+
+  const replyRef = useRef<HTMLTextAreaElement>(null)
 
   async function changeStage(s: RecruitStage) {
     setStage(s)
@@ -172,14 +204,26 @@ function Thread({ recruit, templates, smtpReady, onBack }: { recruit: Recruit; t
             <option key={s} value={s}>{STAGE_LABEL[s]}</option>
           ))}
         </select>
-        {recruit.agent_id || stage === "hired" ? (
+        {(recruit.agent_id || stage === "hired") && (
           <span className="text-xs text-emerald-600 font-medium">{recruit.agent_id ? "Agent account linked" : "Hired"}</span>
-        ) : (
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setHireOpen(true)}>
-            <UserPlus className="size-3.5" /> Hire → create agent account
-          </Button>
         )}
       </div>
+
+      <AgreementBar
+        recruit={recruit}
+        row={agreement}
+        templates={templates}
+        smtpReady={smtpReady}
+        onChanged={async () => {
+          await load()
+          router.refresh()
+        }}
+        onAskWhy={(text) => {
+          setReply(text)
+          replyRef.current?.focus()
+        }}
+        onManualHire={() => setHireOpen(true)}
+      />
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-muted/20">
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -223,7 +267,7 @@ function Thread({ recruit, templates, smtpReady, onBack }: { recruit: Recruit; t
           <span className="text-[11px] text-muted-foreground">Sent from info@loadlinkers.co in the same email thread</span>
         </div>
         <div className="flex gap-2">
-          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} placeholder="Write a reply…" className="text-sm" />
+          <Textarea ref={replyRef} value={reply} onChange={(e) => setReply(e.target.value)} rows={3} placeholder="Write a reply…" className="text-sm" />
           <Button onClick={send} disabled={sending || !reply.trim() || !smtpReady} className="self-end gap-1.5" size="sm">
             <Send className="size-3.5" /> {sending ? "Sending…" : "Send"}
           </Button>

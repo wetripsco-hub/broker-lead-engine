@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { clientIp, hitRateLimit, TOO_MANY, type RateRule } from "@/lib/rate-limit"
 import { AGREEMENT_VERSION } from "@/lib/agreement"
 import { agreementSha256 } from "@/lib/agreement/hash"
+import { INVITE_TOKEN_RE } from "@/lib/agreement/recruit"
 
 // Public: the agreement page has no login. Everything is saved with the service
 // role; the table has no browser policies at all.
@@ -56,6 +57,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const admin = createAdminClient()
+    // Signed through a personal invite link: remember whose it is. A bad or unknown link still signs.
+    let recruitId: string | null = null
+    if (typeof body.invite === "string" && INVITE_TOKEN_RE.test(body.invite)) {
+      const { data } = await (admin.from("recruits") as any).select("id").eq("agreement_token", body.invite).maybeSingle()
+      recruitId = (data as { id: string } | null)?.id ?? null
+    }
     for (let attempt = 0; attempt < 5; attempt++) {
       const { data, error } = await (admin.from("agent_agreements") as any)
         .insert({
@@ -67,10 +74,15 @@ export async function POST(req: NextRequest) {
           agreement_sha256: sha,
           ip: ip === "unknown" ? null : ip,
           user_agent: userAgent,
+          ...(recruitId ? { recruit_id: recruitId } : {}),
         })
         .select("reference, signed_at")
         .single()
       if (!error && data) {
+        if (recruitId) {
+          // Show it as unread in the Recruiter inbox and drop any earlier "not signing" answer.
+          await (admin.from("recruits") as any).update({ unread: true, agreement_declined_at: null, agreement_decline_reason: null }).eq("id", recruitId)
+        }
         return NextResponse.json({ ok: true, reference: data.reference, signedAt: data.signed_at, version: AGREEMENT_VERSION })
       }
       if (error?.code !== "23505") throw error // only a reference clash is retried

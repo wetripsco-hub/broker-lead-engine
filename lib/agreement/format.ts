@@ -16,6 +16,8 @@ export interface AgreementRow {
   status: AgreementStatus
   agent_user_id: string | null
   admin_note: string | null
+  /** Set when it was signed through a recruit's personal invite link. */
+  recruit_id?: string | null
 }
 
 const fmt = (tz: string) =>

@@ -132,7 +132,7 @@ export function RecruiterClient(props: RecruiterProps) {
         ))}
       </div>
 
-      {tab === "inbox" && <InboxPanel recruits={recruits} templates={templates} smtpReady={smtpReady} />}
+      {tab === "inbox" && <InboxPanel recruits={recruits} templates={templates} smtpReady={smtpReady} agreements={props.agreements} />}
       {tab === "recruits" && <RecruitsPanel {...props} onGoToTemplates={() => setTab("templates")} />}
       {tab === "templates" && <TemplatesPanel templates={templates} />}
       {tab === "agreements" && <AgreementsPanel agreements={props.agreements} />}

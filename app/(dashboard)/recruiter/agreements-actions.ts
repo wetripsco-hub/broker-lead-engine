@@ -1,5 +1,6 @@
 "use server"
 
+import { randomUUID } from "node:crypto"
 import { revalidatePath } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { requireAgreementAdmin } from "@/lib/agreement/admin"
@@ -15,6 +16,8 @@ import {
   validateLeadCount,
   validatePassword,
 } from "@/lib/agent-onboarding"
+import { inviteLink, withInviteLink } from "@/lib/agreement/recruit"
+import { sendRecruitReply } from "./actions"
 
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -48,6 +51,33 @@ export async function rejectAgreement(id: string, note: string): Promise<{ error
   return { error: null }
 }
 
+// ── Send the agreement from a recruit's email thread ─────────────────────────
+
+/** Emails the recruit their personal signing link, in the same thread, and records that it was sent. */
+export async function sendAgreementInvite(recruitId: string, body: string): Promise<{ error: string | null }> {
+  if (!(await requireAgreementAdmin())) return { error: "Admin access required" }
+  if (!UUID.test(recruitId)) return { error: "Unknown recruit" }
+  if (!body.trim()) return { error: "Write a message first" }
+  const admin = createAdminClient()
+  const { data: recruit, error } = await (admin.from("recruits") as any).select("id, agreement_token").eq("id", recruitId).maybeSingle()
+  if (error) return { error: error.message }
+  if (!recruit) return { error: "Recruit not found" }
+  // The link stays the same on every resend, so an older email keeps working.
+  let token = (recruit as { agreement_token: string | null }).agreement_token
+  if (!token) {
+    token = randomUUID()
+    const { error: saveError } = await (admin.from("recruits") as any).update({ agreement_token: token }).eq("id", recruitId)
+    if (saveError) return { error: saveError.message }
+  }
+  const sent = await sendRecruitReply(recruitId, "", withInviteLink(body, inviteLink(token)))
+  if (sent.error) return sent
+  const { error: markError } = await (admin.from("recruits") as any)
+    .update({ agreement_sent_at: new Date().toISOString(), agreement_declined_at: null, agreement_decline_reason: null })
+    .eq("id", recruitId)
+  revalidatePath("/recruiter")
+  return { error: markError ? `The email went out, but it could not be marked as sent: ${markError.message}` : null }
+}
+
 // ── Create the agent account, assign starting leads and email the login ──────
 
 export interface OnboardResult {
@@ -76,7 +106,7 @@ export async function onboardAgentFromAgreement(id: string, leadCountRaw: number
 
   const admin = createAdminClient()
   const { data: row } = await (admin.from("agent_agreements") as any).select("*").eq("id", id).maybeSingle()
-  const sig = row as { id: string; full_name: string; email: string; status: string } | null
+  const sig = row as { id: string; full_name: string; email: string; status: string; recruit_id?: string | null } | null
   if (!sig) return { error: "Signature not found" }
   if (sig.status !== "signed") return { error: "This signature was already handled." }
 
@@ -148,8 +178,9 @@ export async function onboardAgentFromAgreement(id: string, leadCountRaw: number
   const text = renderCredentialsEmail((tpl as { body: string } | null)?.body || DEFAULT_CREDENTIALS_BODY, vars)
   let emailed = false
   let emailError: string | undefined
+  const messageId = newMessageId()
   try {
-    await sendRecruitEmail({ to: sig.email, subject, text, html: textToHtml(text), messageId: newMessageId() })
+    await sendRecruitEmail({ to: sig.email, subject, text, html: textToHtml(text), messageId })
     emailed = true
   } catch (err) {
     emailError = err instanceof Error ? err.message : String(err)
@@ -161,6 +192,26 @@ export async function onboardAgentFromAgreement(id: string, leadCountRaw: number
     .update({ status: "account_created", agent_user_id: userId, admin_note: note })
     .eq("id", id)
     .eq("status", "signed")
+
+  // 5. Their recruit record, if any: mark hired and show the login email in the thread (password hidden).
+  const recruitQuery = (admin.from("recruits") as any).select("id")
+  const { data: rec } = await (sig.recruit_id ? recruitQuery.eq("id", sig.recruit_id) : recruitQuery.eq("email", sig.email.toLowerCase())).maybeSingle()
+  const recruitId = (rec as { id: string } | null)?.id
+  if (recruitId) {
+    await (admin.from("recruits") as any).update({ agent_id: agentId, stage: "hired" }).eq("id", recruitId)
+    if (emailed) {
+      const hidden = text.split(pw.value).join("••••••••")
+      await (admin.from("recruit_messages") as any).insert({
+        recruit_id: recruitId,
+        direction: "outbound",
+        subject,
+        body_text: hidden,
+        body_html: textToHtml(hidden),
+        message_id: messageId,
+        sent_at: new Date().toISOString(),
+      })
+    }
+  }
 
   revalidatePath("/recruiter")
   revalidatePath("/agents")

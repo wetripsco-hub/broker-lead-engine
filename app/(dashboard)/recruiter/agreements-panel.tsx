@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ExternalLink, Mail, RefreshCw, Search, UserPlus, X } from "lucide-react"
+import { ExternalLink, Mail, Search, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { formatPkt, formatUtc, type AgreementRow, type AgreementStatus } from "@/lib/agreement/format"
-import { generatePassword, loginIdFor, DEFAULT_LEADS, MAX_LEADS } from "@/lib/agent-onboarding"
-import { markAgreementsSeen, onboardAgentFromAgreement, rejectAgreement, type OnboardResult } from "./agreements-actions"
+import { markAgreementsSeen, rejectAgreement } from "./agreements-actions"
+import { OnboardForm } from "./onboard-form"
 
 const STATUS_LABEL: Record<AgreementStatus, string> = {
   signed: "Signed",
@@ -134,27 +134,7 @@ function DetailModal({ row, onClose }: { row: AgreementRow; onClose: () => void 
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState("")
   const [pending, startTransition] = useTransition()
-  // "Create account + email login": login ID comes from their email, leads and password are the admin's call.
   const [onboarding, setOnboarding] = useState(false)
-  const [leads, setLeads] = useState(String(DEFAULT_LEADS))
-  const [password, setPassword] = useState(() => generatePassword())
-  const [result, setResult] = useState<OnboardResult | null>(null)
-  const [onboardPending, startOnboard] = useTransition()
-
-  function sendLogin() {
-    const n = Number(leads)
-    startOnboard(async () => {
-      const r = await onboardAgentFromAgreement(row.id, n, password)
-      if (r.error) {
-        toast.error(r.error)
-        return
-      }
-      setResult(r)
-      if (r.emailed) toast.success("Account created and login emailed")
-      else toast.error("Account created, but the email failed. Send the details by hand.")
-      router.refresh()
-    })
-  }
 
   function reject() {
     startTransition(async () => {
@@ -233,54 +213,9 @@ function DetailModal({ row, onClose }: { row: AgreementRow; onClose: () => void 
           </div>
         )}
 
-        {result && (
-          <div className="space-y-1.5 border-t px-5 py-4 text-sm">
-            <p className="font-medium">{result.emailed ? "Account created and login emailed." : "Account created. The email did NOT go out."}</p>
-            {result.emailError && <p className="text-xs text-destructive">{result.emailError}</p>}
-            <p className="text-xs text-muted-foreground">Send these by hand if needed:</p>
-            <p className="font-mono text-xs break-all select-all">
-              {result.loginId} / {result.password}
-            </p>
-            <p className="text-xs text-muted-foreground">{result.leadsAssigned} lead{result.leadsAssigned === 1 ? "" : "s"} assigned.</p>
-          </div>
-        )}
-
-        {onboarding && !result && row.status === "signed" && (
-          <div className="space-y-3 border-t px-5 py-4">
-            <div className="text-xs text-muted-foreground">
-              Login ID <span className="font-mono text-foreground">{loginIdFor(row.email)}</span> · the login goes to <span className="font-mono text-foreground break-all">{row.email}</span>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="ob-leads" className="text-xs text-muted-foreground">
-                  Random leads to assign (0 to {MAX_LEADS})
-                </label>
-                <Input id="ob-leads" type="number" min={0} max={MAX_LEADS} value={leads} onChange={(e) => setLeads(e.target.value)} className="h-9 text-sm" />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="ob-pw" className="text-xs text-muted-foreground">
-                  Temporary password
-                </label>
-                <div className="flex gap-1.5">
-                  <Input id="ob-pw" value={password} onChange={(e) => setPassword(e.target.value.replace(/\s/g, ""))} className="h-9 font-mono text-sm" />
-                  <Button type="button" variant="outline" size="sm" className="h-9 px-2.5" onClick={() => setPassword(generatePassword())} title="New random password">
-                    <RefreshCw className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              Creates the agent account, gives them that many random unassigned leads, and emails the login from info@loadlinkers.co. Use a different password for each agent.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setOnboarding(false)} disabled={onboardPending}>
-                Cancel
-              </Button>
-              <Button size="sm" className="gap-1.5" onClick={sendLogin} disabled={onboardPending || password.length < 8 || leads.trim() === ""}>
-                <Mail className="size-3.5" />
-                {onboardPending ? "Creating…" : "Create account and email login"}
-              </Button>
-            </div>
+        {onboarding && (
+          <div className="border-t px-5 py-4">
+            <OnboardForm row={row} onClose={() => setOnboarding(false)} />
           </div>
         )}
 
@@ -296,7 +231,7 @@ function DetailModal({ row, onClose }: { row: AgreementRow; onClose: () => void 
           </Link>
           {row.status === "signed" && !rejecting && (
             <>
-              {!onboarding && !result && (
+              {!onboarding && (
                 <Button size="sm" className="gap-1.5" onClick={() => setOnboarding(true)}>
                   <Mail className="size-3.5" />
                   Email login to agent
