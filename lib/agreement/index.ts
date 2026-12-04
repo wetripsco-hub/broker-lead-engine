@@ -3,14 +3,16 @@
 // Old versions stay registered forever, so an old signature can always be shown
 // with the exact text that person signed.
 import { AGREEMENT_V1_0 } from "./v1.0"
+import { AGREEMENT_V1_1 } from "./v1.1"
 import type { AgreementDoc } from "./types"
 
 export type { AgreementDoc, AgreementBlock } from "./types"
 
-export const AGREEMENT_VERSION = "1.0"
+export const AGREEMENT_VERSION = "1.1"
 
 const REGISTRY: Record<string, AgreementDoc> = {
   "1.0": AGREEMENT_V1_0,
+  "1.1": AGREEMENT_V1_1,
 }
 
 export function getAgreement(version: string): AgreementDoc | null {
