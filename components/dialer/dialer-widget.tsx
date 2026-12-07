@@ -211,8 +211,12 @@ export function DialerWidget({ agentId }: { agentId: string | null }) {
       setPhase("dialing")
 
       const { eventId, error: logErr } = await logDirectCallStarted(agentId, dialed, null)
-      if (logErr) toast.error(`Log error: ${logErr}`)
-      else eventIdRef.current = eventId ?? null
+      if (logErr) {
+        // The server refused (do-not-call, mic check, notice) or could not record it: never place the call.
+        try { (client as any).disconnect?.() } catch { /* ignore */ }
+        throw new Error(logErr)
+      }
+      eventIdRef.current = eventId ?? null
 
       const clientState = btoa(JSON.stringify({ agentId, directNumber: dialed, eventId: eventIdRef.current }))
       const fromNumber = process.env.NEXT_PUBLIC_TELNYX_FROM_NUMBER ?? ""

@@ -21,6 +21,7 @@ import {
   KeyRound,
   UserRound,
   Mic,
+  PhoneOff,
   CircleHelp,
   PlayCircle,
   ScrollText,
@@ -274,6 +275,12 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                     label="Call Reviews"
                     icon={PhoneCall}
                     active={pathname === "/calls" || pathname.startsWith("/calls/")}
+                  />
+                  <NavLink
+                    href="/do-not-call"
+                    label="Do Not Call"
+                    icon={PhoneOff}
+                    active={pathname === "/do-not-call"}
                   />
                   <SidebarMenuItem>
                     <DialerWidget agentId={agentId} />

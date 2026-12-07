@@ -23,6 +23,8 @@ import { getFollowUps } from "@/lib/follow-up/query"
 import { formatPhoneDisplay, isValidPhone, toE164 } from "@/lib/phone"
 import { loadAiCallSettings } from "@/lib/voice-agents/settings"
 import { isTestModeExempt } from "@/lib/voice-agents/gate"
+import { isOnDncList } from "@/lib/dnc"
+import { StopCallsButton } from "@/components/dnc/stop-calls-button"
 import { CallButton } from "@/components/leads/call-button"
 import { LocalTimeCard } from "@/components/leads/local-time-card"
 import { SmsThread } from "@/components/leads/sms-thread"
@@ -209,6 +211,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
     sms_consent_at?: string | null
     sms_consent_source?: string | null
   }
+  // Blocked by this lead's flag, or because the number is on the Do Not Call list.
+  const doNotCall = aiFlags.do_not_call === true || (await isOnDncList(b?.phone))
   const aiExtra = new Map(((aiEventsRaw ?? []) as any[]).map((e) => [e.id, e]))
   events = events.map((e) => (aiExtra.has(e.id) ? { ...e, ...aiExtra.get(e.id) } : e))
   // Agents: no AI calls in the timeline (AI calling is admin-only) and no
@@ -235,7 +239,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   // or when the person texted first. The server action enforces the same rules.
   const smsDecision = evaluateSmsPermission({
     isAdmin,
-    doNotCall: aiFlags.do_not_call === true,
+    doNotCall,
     hasSmsConsent: !!aiFlags.sms_consent_at,
     hasInbound: smsEvents.some((e) => e.direction === "inbound"),
     // Only an explicit false blocks (column missing = old behaviour).
@@ -330,7 +334,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 contactName={b?.contact_name ?? null}
                 agentName={myAgent?.name ?? null}
                 callbackPhone={callbackPhone}
-                doNotCall={aiFlags.do_not_call === true}
+                doNotCall={doNotCall}
               />
             ) : (
               <CallButton
@@ -343,7 +347,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 contactName={b?.contact_name ?? null}
                 agentName={myAgent?.name ?? null}
                 callbackPhone={callbackPhone}
-                doNotCall={aiFlags.do_not_call === true}
+                doNotCall={doNotCall}
                 agentRules={{ initialState: agentCallState, displayPhone: shownPhone }}
               />
             )}
@@ -368,7 +372,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 source: aiFlags.ai_call_consent_source ?? null,
                 at: aiFlags.ai_call_consent_at ?? null,
               }}
-              doNotCall={aiFlags.do_not_call === true}
+              doNotCall={doNotCall}
               latestCallStatus={latestAiCall?.call_status ?? null}
               latestCallAt={latestAiCall?.occurred_at ?? null}
               testHoursExempt={isTestModeExempt(aiSettings, aiTo)}
@@ -380,6 +384,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             ) : (
               <StageBadge stage={lead.stage} />
             )}
+            {isAdmin && <StopCallsButton leadId={lead.id} stopped={doNotCall} name={b?.company_name ?? "this lead"} />}
             {/* Admin only: any admin can edit or delete. The server re-checks the role in the database. */}
             {isAdmin && b && (
               <LeadAdminActions

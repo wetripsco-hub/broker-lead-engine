@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server"
 import { toE164 } from "@/lib/phone"
 import { micBlockForUser } from "@/lib/mic/server"
 import { noticeBlockForUser } from "@/lib/notices-server"
+import { DNC_MESSAGE, isOnDncList } from "@/lib/dnc"
 
 export async function logDirectCallStarted(
   agentId: string,
@@ -19,6 +20,9 @@ export async function logDirectCallStarted(
 
   const e164 = toE164(phoneNumber)
   if (!e164) return { error: "Invalid phone number" }
+
+  // Do-not-call applies to the dial pad too, for everyone.
+  if (await isOnDncList(e164)) return { error: DNC_MESSAGE }
 
   const micMsg = await micBlockForUser(user.id)
   if (micMsg) return { error: micMsg }
