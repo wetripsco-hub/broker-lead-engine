@@ -28,6 +28,9 @@ interface CallButtonProps {
   contactName?: string | null
   agentName?: string | null
   callbackPhone?: string | null
+  /** The lead's campaign: number the call goes out from, and its own script (null = Loadlinkers'). */
+  callerNumber?: string | null
+  campaignScript?: string | null
   /** Lead is flagged do-not-call: the call button is disabled. */
   doNotCall?: boolean
   /**
@@ -43,7 +46,7 @@ export function CallButton(props: CallButtonProps) {
   return <AdminCallButton {...props} />
 }
 
-function AdminCallButton({ leadId, agentId, brokerPhone, brokerName, brokerState, contactName = null, agentName = null, callbackPhone = null, doNotCall = false }: CallButtonProps) {
+function AdminCallButton({ leadId, agentId, brokerPhone, brokerName, brokerState, contactName = null, agentName = null, callbackPhone = null, callerNumber = null, campaignScript = null, doNotCall = false }: CallButtonProps) {
   const [open, setOpen] = useState(false)
   // Off by default; not remembered between visits so it is never on by accident.
   const [copilotOn, setCopilotOn] = useState(false)
@@ -174,6 +177,8 @@ function AdminCallButton({ leadId, agentId, brokerPhone, brokerName, brokerState
           contactName={contactName}
           agentName={agentName}
           callbackPhone={callbackPhone}
+          callerNumber={callerNumber}
+          campaignScript={campaignScript}
           onClose={() => setOpen(false)}
         />
       )}
@@ -193,6 +198,8 @@ function AgentCallButton({
   contactName = null,
   agentName = null,
   callbackPhone = null,
+  callerNumber = null,
+  campaignScript = null,
   doNotCall = false,
   agentRules,
 }: CallButtonProps & { agentRules: NonNullable<CallButtonProps["agentRules"]> }) {
@@ -245,6 +252,8 @@ function AgentCallButton({
       contactName={contactName}
       agentName={agentName}
       callbackPhone={callbackPhone}
+      callerNumber={callerNumber}
+      campaignScript={campaignScript}
       callsThisHour={state ? { count: state.hourly.count, limit: state.hourly.limit } : null}
       askSupport
       onClose={() => {

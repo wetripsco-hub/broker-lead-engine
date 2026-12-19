@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server"
 import { sendSms } from "@/lib/telnyx/sms"
 import { toE164 } from "@/lib/phone"
 import { checkSmsAllowed } from "@/lib/sms-guard"
+import { smsNumberFor } from "@/lib/campaigns"
 import { RULES, TOO_MANY, actionOverLimit } from "@/lib/rate-limit"
 
 export async function sendLeadSms(
@@ -29,10 +30,12 @@ export async function sendLeadSms(
   // The number comes from the lead itself, not from the browser, so this cannot be used to text
   // an arbitrary number. (Row-level security: a lead the user cannot see is not found.)
   const { data: leadRow } = await (supabase.from("leads") as any)
-    .select("id, brokers ( phone, phone_e164 )")
+    .select("id, brokers ( phone, phone_e164 ), campaigns ( caller_number )")
     .eq("id", leadId)
     .maybeSingle()
   if (!leadRow) return { error: "Lead not found" }
+  // Texts go out from the lead's campaign number (the company number when the campaign has none).
+  const from = smsNumberFor(leadRow.campaigns)
   // Never the number the browser sent: agents only ever see it masked.
   void brokerPhone
   const to = toE164(leadRow.brokers?.phone_e164) ?? toE164(leadRow.brokers?.phone)
@@ -51,7 +54,7 @@ export async function sendLeadSms(
 
   let externalId: string | null = null
   try {
-    const result = await sendSms(to, text)
+    const result = await sendSms(to, text, from ?? undefined)
     externalId = result.id
   } catch (err: unknown) {
     return { error: err instanceof Error ? err.message : String(err) }
@@ -66,7 +69,7 @@ export async function sendLeadSms(
       message_body: text,
       direction: "outbound",
       external_id: externalId,
-      from_number: toE164(process.env.TELNYX_SMS_NUMBER) ?? null,
+      from_number: from,
       to_number: to,
     })
     .select("id")

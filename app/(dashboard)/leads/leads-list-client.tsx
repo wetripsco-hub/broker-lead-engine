@@ -48,6 +48,8 @@ interface LeadRow {
     email: string | null
   } | null
   agents: { name: string } | null
+  campaign_id?: string
+  campaigns?: { name: string; is_default: boolean } | null
 }
 
 interface Template {
@@ -211,6 +213,8 @@ export function LeadsListClient({
   favoriteIds,
   callbackByLead = {},
   initialFollowUpOnly,
+  campaigns = [],
+  initialCampaign = "all",
 }: {
   leads: LeadRow[]
   isAdmin: boolean
@@ -224,7 +228,11 @@ export function LeadsListClient({
   /** Leads with an open "Callback received" (lead id -> newest callback). */
   callbackByLead?: Record<string, { at: string; status: string }>
   initialFollowUpOnly: boolean
+  /** All campaigns (only shown as a filter when there is more than one). */
+  campaigns?: Array<{ id: string; name: string }>
+  initialCampaign?: string
 }) {
+  const [campaignFilter, setCampaignFilter] = useState<string>(initialCampaign) // "all" | campaignId
   const [stageFilter, setStageFilter] = useState<LeadStage | "all">("all")
   const [agentFilter, setAgentFilter] = useState<string>("all") // "all" | "unassigned" | agentId
   const [mcFilter, setMcFilter] = useState<string>("all") // "all" | "active" | "pending" | ...
@@ -296,6 +304,7 @@ export function LeadsListClient({
     : null
 
   const matching = leads.filter((l) => {
+    if (campaignFilter !== "all" && l.campaign_id !== campaignFilter) return false
     if (stageFilter !== "all" && l.stage !== stageFilter) return false
     // "Callable now" = green only (inside the window, not about to close).
     if (followUpOnly && !followUpByLead[l.id]?.due) return false
@@ -496,6 +505,19 @@ export function LeadsListClient({
             </option>
           ))}
         </select>
+        {campaigns.length > 1 && (
+          <select
+            value={campaignFilter}
+            onChange={(e) => setCampaignFilter(e.target.value)}
+            aria-label="Filter by campaign"
+            className="h-8 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="all">All campaigns</option>
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        )}
         {isAdmin && (
           <select
             value={agentFilter}
@@ -711,6 +733,11 @@ export function LeadsListClient({
                       <span className="font-mono">
                         {b?.mc_number ? `MC-${b.mc_number}` : b?.dot_number ? `DOT-${b.dot_number}` : "—"}
                       </span>
+                      {lead.campaigns && !lead.campaigns.is_default && (
+                        <span className="rounded-full bg-violet-100 px-1.5 py-0.5 font-medium text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">
+                          {lead.campaigns.name}
+                        </span>
+                      )}
                       {callbackByLead[lead.id] && <CallbackBadge status={callbackByLead[lead.id].status} />}
                       {followUpByLead[lead.id]?.due && (
                         <span className="rounded-full bg-orange-100 px-1.5 py-0.5 font-medium text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">

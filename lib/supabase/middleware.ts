@@ -46,6 +46,7 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/support-requests") ||
     request.nextUrl.pathname.startsWith("/callbacks") ||
     request.nextUrl.pathname.startsWith("/do-not-call") ||
+    request.nextUrl.pathname.startsWith("/campaigns") ||
     request.nextUrl.pathname.startsWith("/onboarding")
 
   if (!user && isDashboardRoute) {

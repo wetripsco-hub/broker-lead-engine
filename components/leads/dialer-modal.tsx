@@ -48,6 +48,9 @@ interface DialerModalProps {
   contactName?: string | null
   agentName?: string | null
   callbackPhone?: string | null
+  /** The lead's campaign: number this call goes out from (empty = company default), and its own script. */
+  callerNumber?: string | null
+  campaignScript?: string | null
   /** Shown instead of the number (agents see it masked). The real `brokerPhone` is only dialled. */
   displayPhone?: string | null
   /** Agents only: "Calls this hour: 23/40". */
@@ -136,6 +139,8 @@ export function DialerModal({
   contactName = null,
   agentName = null,
   callbackPhone = null,
+  callerNumber = null,
+  campaignScript = null,
   displayPhone,
   callsThisHour = null,
   askSupport = false,
@@ -291,7 +296,7 @@ export function DialerModal({
 
         // 5. Place call
         const clientState = btoa(JSON.stringify({ leadId, agentId, eventId: eventIdRef.current }))
-        const fromNumber = process.env.NEXT_PUBLIC_TELNYX_FROM_NUMBER ?? ""
+        const fromNumber = callerNumber || (process.env.NEXT_PUBLIC_TELNYX_FROM_NUMBER ?? "")
         const call = (client as any).newCall({
           destinationNumber: toE164(brokerPhone) ?? brokerPhone,
           callerNumber: fromNumber,
@@ -718,7 +723,7 @@ export function DialerModal({
           <AskSupportButton leadId={leadId} companyName={brokerName} size="xs" />
         </div>
       )}
-      <CallScriptPanel variant="dialer" contactName={contactName} agentName={agentName} callbackPhone={callbackPhone} />
+      <CallScriptPanel variant="dialer" contactName={contactName} agentName={agentName} callbackPhone={callbackPhone} campaignScript={campaignScript} />
       </div>
     </div>
   )

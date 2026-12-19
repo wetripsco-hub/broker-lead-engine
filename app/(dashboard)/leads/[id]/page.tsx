@@ -21,6 +21,7 @@ import { LeadAdminActions } from "@/components/leads/lead-admin-actions"
 import { FavoriteButton } from "@/components/leads/favorite-button"
 import { getFollowUps } from "@/lib/follow-up/query"
 import { formatPhoneDisplay, isValidPhone, toE164 } from "@/lib/phone"
+import { voiceNumberFor } from "@/lib/campaigns"
 import { loadAiCallSettings } from "@/lib/voice-agents/settings"
 import { isTestModeExempt } from "@/lib/voice-agents/gate"
 import { isOnDncList } from "@/lib/dnc"
@@ -115,12 +116,14 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       registration_date: string | null
     } | null
     agents: { id: string; name: string } | null
+    campaigns: { id: string; name: string; caller_number: string | null; script: string | null; is_default: boolean } | null
   }
 
   const { data: leadRaw } = await supabase
     .from("leads")
     .select(`
       id, stage, notes, assigned_agent_id, created_at,
+      campaigns ( id, name, caller_number, script, is_default ),
       brokers (
         id, mc_number, dot_number, company_name, dba_name, contact_name,
         email, business_email, phone, address_line1, city, state, zip,
@@ -253,9 +256,14 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   const callbackPhone =
     typeof cbValue === "string" && cbValue
       ? formatPhoneDisplay(cbValue)
-      : process.env.NEXT_PUBLIC_TELNYX_FROM_NUMBER
-        ? formatPhoneDisplay(process.env.NEXT_PUBLIC_TELNYX_FROM_NUMBER)
+      : voiceNumberFor(lead.campaigns)
+        ? formatPhoneDisplay(voiceNumberFor(lead.campaigns))
         : null
+  // This lead's campaign: the number its calls go out from and its own script (none = Loadlinkers').
+  const callerNumber = voiceNumberFor(lead.campaigns)
+  // Another brand's campaign never falls back to the Loadlinkers script: no text yet = a notice.
+  const campaignScript =
+    lead.campaigns && !lead.campaigns.is_default ? (lead.campaigns.script ?? "") : (lead.campaigns?.script ?? null)
 
   const followUp = (await getFollowUps(supabase, lead.id))[lead.id]
   const openCallback = (await getOpenCallbacks(supabase, lead.id))[lead.id] ?? null
@@ -316,6 +324,11 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
               </span>
               <McStatusBadge status={b?.mc_status ?? null} />
               {openCallback && <CallbackBadge status={openCallback.status} />}
+              {lead.campaigns && !lead.campaigns.is_default && (
+                <span className="rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-900/40 dark:text-violet-300">
+                  {lead.campaigns.name}
+                </span>
+              )}
               {b?.usdot_status && (
                 <span className="text-xs text-muted-foreground">
                   USDOT {b.usdot_status}
@@ -334,6 +347,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 contactName={b?.contact_name ?? null}
                 agentName={myAgent?.name ?? null}
                 callbackPhone={callbackPhone}
+                callerNumber={callerNumber}
+                campaignScript={campaignScript}
                 doNotCall={doNotCall}
               />
             ) : (
@@ -347,6 +362,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 contactName={b?.contact_name ?? null}
                 agentName={myAgent?.name ?? null}
                 callbackPhone={callbackPhone}
+                callerNumber={callerNumber}
+                campaignScript={campaignScript}
                 doNotCall={doNotCall}
                 agentRules={{ initialState: agentCallState, displayPhone: shownPhone }}
               />
@@ -512,6 +529,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             contactName={b?.contact_name ?? null}
             agentName={myAgent?.name ?? null}
             callbackPhone={callbackPhone}
+            campaignScript={campaignScript}
           />
 
           {/* Outreach timeline */}

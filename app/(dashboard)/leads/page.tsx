@@ -11,9 +11,9 @@ import { LeadsListClient } from "./leads-list-client"
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string }>
+  searchParams: Promise<{ filter?: string; campaign?: string }>
 }) {
-  const { filter } = await searchParams
+  const { filter, campaign } = await searchParams
   const supabase = await createClient()
   const {
     data: { user },
@@ -24,7 +24,7 @@ export default async function LeadsPage({
 
   // Everything the page needs is requested at the same time (one wait instead of eight in a row).
   // Lists are read in pages because the API returns at most 1000 rows per request.
-  const [leads, templatesRes, followUpByLead, favRes, myAgentRes, emailEventsRaw, aiEventsRaw, agentsRes] = await Promise.all([
+  const [leads, templatesRes, followUpByLead, favRes, myAgentRes, emailEventsRaw, aiEventsRaw, agentsRes, campaignsRes] = await Promise.all([
     fetchAll<any>(() =>
       supabase
         .from("leads")
@@ -33,6 +33,8 @@ export default async function LeadsPage({
       stage,
       assigned_agent_id,
       created_at,
+      campaign_id,
+      campaigns ( name, is_default ),
       brokers ( mc_number, dot_number, mc_status, company_name, contact_name, city, state, phone, email ),
       agents ( name )
     `)
@@ -70,7 +72,10 @@ export default async function LeadsPage({
     isAdmin
       ? supabase.from("agents").select("id, name").eq("active", true).order("name", { ascending: true })
       : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+    // Campaigns, for the filter (the list only shows it when there is more than one).
+    (supabase.from("campaigns") as any).select("id, name").order("is_default", { ascending: false }).order("created_at", { ascending: true }),
   ])
+  const campaigns = ((campaignsRes.data ?? []) as Array<{ id: string; name: string }>)
 
   // Leads the broker called back about: badge + pinned to the top of the list.
   const callbackByLead = await getOpenCallbacks(supabase)
@@ -123,6 +128,8 @@ export default async function LeadsPage({
         favoriteIds={favoriteIds}
         callbackByLead={callbackByLead}
         initialFollowUpOnly={filter === "followup"}
+        campaigns={campaigns}
+        initialCampaign={campaign && campaigns.some((c) => c.id === campaign) ? campaign : "all"}
       />
     </div>
   )

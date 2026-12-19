@@ -15,6 +15,8 @@ interface CallScriptPanelProps {
   agentName: string | null
   /** Callback number set by an admin in Settings, already formatted. */
   callbackPhone: string | null
+  /** The lead's campaign script (plain text). Null/empty = the built-in Loadlinkers script. */
+  campaignScript?: string | null
   /** "dialer" = inside the call overlay (scrolls on its own); "page" = collapsible card on the lead page. */
   variant: "dialer" | "page"
 }
@@ -83,7 +85,7 @@ async function copyItem(item: ScriptItem, vars: ScriptVars) {
   }
 }
 
-export function CallScriptPanel({ contactName, agentName, callbackPhone, variant }: CallScriptPanelProps) {
+export function CallScriptPanel({ contactName, agentName, callbackPhone, campaignScript = null, variant }: CallScriptPanelProps) {
   const [tab, setTab] = useState<"guided" | "full">("guided")
   const [sectionId, setSectionId] = useState<string>("opener")
   const [itemId, setItemId] = useState<string | null>(null)
@@ -120,7 +122,7 @@ export function CallScriptPanel({ contactName, agentName, callbackPhone, variant
     setStep(0)
   }
 
-  const body = (
+  const defaultBody = (
     <div className="space-y-3">
       <p className="rounded-md bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{SCRIPT_GOALS.main}</span> {SCRIPT_GOALS.backup}
@@ -300,6 +302,22 @@ export function CallScriptPanel({ contactName, agentName, callbackPhone, variant
       )}
     </div>
   )
+
+  // A campaign with its own script shows that text instead (placeholders like [Name] filled in).
+  // null = built-in Loadlinkers script; any string (even empty) = this campaign's own script.
+  const customText = campaignScript?.trim() ?? ""
+  const customBody = customText ? (
+    <div className="space-y-2">
+      {customText.split(/\n{2,}/).map((para, i) => (
+        <p key={i} className="whitespace-pre-wrap text-sm leading-snug">
+          <Filled text={para} vars={vars} />
+        </p>
+      ))}
+    </div>
+  ) : (
+    <p className="text-sm text-muted-foreground">No script has been written for this campaign yet. Ask your admin to add one.</p>
+  )
+  const body = campaignScript !== null ? customBody : defaultBody
 
   if (variant === "dialer") {
     return (
