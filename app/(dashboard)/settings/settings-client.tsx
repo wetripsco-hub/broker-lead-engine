@@ -196,6 +196,9 @@ export function SettingsClient({ myAgent, myEmail, myRole, allAgents, announceRe
         <Link href="/settings/ai-calling" className="ml-4 inline-block text-sm underline underline-offset-2">
           AI calling settings
         </Link>
+        <Link href="/settings/auto-email" className="ml-4 inline-block text-sm underline underline-offset-2">
+          Auto email
+        </Link>
       </section>
 
       {/* Integrations status */}

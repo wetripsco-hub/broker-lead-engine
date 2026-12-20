@@ -30,7 +30,7 @@ export function apiRuleFor(pathname: string): RateRule | null {
   if (pathname.startsWith("/api/webhooks/") || pathname === "/api/telnyx/webhook" || pathname === "/api/telnyx/inbound" || pathname.startsWith("/api/track/")) return null
   if (pathname === "/api/support-request") return RULES.supportRequest
   if (pathname === "/api/telnyx/token" || pathname.startsWith("/api/ai-calls/start")) return RULES.calls
-  if (pathname === "/api/ingest" || pathname === "/api/email/sync" || pathname === "/api/recruiter/cron") return RULES.cron
+  if (pathname === "/api/ingest" || pathname === "/api/email/sync" || pathname === "/api/recruiter/cron" || pathname === "/api/auto-email/run") return RULES.cron
   // Video seeking makes many small Range requests (admin only, session-checked in the route).
   if (pathname.startsWith("/api/recruiter/attachment/")) return RULES.media
   return RULES.api
