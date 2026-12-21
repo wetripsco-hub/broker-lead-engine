@@ -216,7 +216,11 @@ export async function runAutoEmail(now = new Date()): Promise<{ ok: boolean; rea
       if (sendErr) {
         failed++
         note = sendErr
-      } else sent++
+      } else {
+        sent++
+        // Candidates are unassigned leads: the sender now owns the follow-up.
+        await (admin.from("leads") as any).update({ assigned_agent_id: agentId }).eq("id", c.lead_id).is("assigned_agent_id", null)
+      }
     }
     // A few at a time: 25 one-by-one SMTP sends could outlast the 60 s function limit.
     for (let i = 0; i < cands.length; i += 5) await Promise.all(cands.slice(i, i + 5).map(sendOne))
