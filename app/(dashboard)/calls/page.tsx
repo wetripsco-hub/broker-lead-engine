@@ -92,21 +92,21 @@ export default async function CallsPage({
 
   // Admin's private star ratings (empty if the table is not there yet): for this page's calls, and for the score board.
   const pageIds = calls.map((c) => c.id)
-  // Audits are read on their own, so the page still works before the ai_audit column exists.
+  // Audits have their own admin-only table; the page still works if it is missing.
   const [{ data: pageRatingsRaw }, allRatingsRaw, callAgentRows, { data: auditRows }, { data: me }] = await Promise.all([
     pageIds.length
       ? (supabase.from("call_ratings") as any).select("event_id, rating, note").in("event_id", pageIds)
       : Promise.resolve({ data: [] }),
     fetchAll<any>(() => (supabase.from("call_ratings") as any).select("event_id, rating, outreach_events ( agent_id )").order("event_id")).catch(() => []),
     fetchAll<any>(() => (supabase.from("outreach_events") as any).select("id, agent_id").eq("channel", "call").order("id")).catch(() => []),
-    pageIds.length ? (supabase.from("outreach_events") as any).select("id, ai_audit").in("id", pageIds) : Promise.resolve({ data: [] }),
+    pageIds.length ? (supabase.from("call_audits") as any).select("event_id, audit").in("event_id", pageIds) : Promise.resolve({ data: [] }),
     (supabase.from("agents") as any).select("id").eq("user_id", user.id).maybeSingle(),
   ])
   const ratingByCall = new Map<string, RatingInfo>(
     ((pageRatingsRaw ?? []) as Array<{ event_id: string; rating: number; note: string | null }>).map((r) => [r.event_id, { rating: r.rating, note: r.note }]),
   )
   const auditByCall = new Map<string, Audit | null>(
-    ((auditRows ?? []) as Array<{ id: string; ai_audit: unknown }>).map((r) => [r.id, cleanAudit(r.ai_audit)]),
+    ((auditRows ?? []) as Array<{ event_id: string; audit: unknown }>).map((r) => [r.event_id, cleanAudit(r.audit)]),
   )
   const myAgentId = (me as { id: string } | null)?.id ?? null
   const callCounts: Record<string, number> = {}

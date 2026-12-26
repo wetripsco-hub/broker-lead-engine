@@ -24,7 +24,7 @@ interface CallRow {
   } | null
 }
 
-// Admin only: audits one call and saves the result on it. The outcome is never changed here.
+// Admin only: audits one call and saves the result. The outcome is never changed here.
 export async function POST(request: Request) {
   const supabase = await createClient()
   const {
@@ -83,14 +83,16 @@ export async function POST(request: Request) {
     })
 
     // Saved here, so it is kept even if the browser has moved on to the next call.
-    const { data: savedRows, error } = await events().update({ ai_audit: value.audit }).eq("id", eventId).select("id")
+    // Its table is admin-only in the database too (row-level security).
+    const { data: savedRows, error } = await (supabase.from("call_audits") as any)
+      .upsert({ event_id: eventId, audit: value.audit, audited_at: new Date().toISOString() }, { onConflict: "event_id" })
+      .select("event_id")
     // Agents see ai_summary on their leads, so only the admin's own calls get one.
     if (!call.ai_summary && call.agents?.user_id === user.id) {
       await events().update({ ai_summary: value.summary }).eq("id", eventId)
     }
-    // The database reports no error when access rules stop the update: it just changes no row.
-    const saveError = /ai_audit/.test(error?.message ?? "")
-      ? "Not saved: the database does not have the audit column yet."
+    const saveError = /call_audits/.test(error?.message ?? "")
+      ? "Not saved: call audits are not set up in the database."
       : error || !savedRows?.length
         ? "The audit could not be saved."
         : null

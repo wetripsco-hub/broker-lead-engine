@@ -24,18 +24,18 @@ export async function POST(request: Request) {
 
   // Voicemails and phone menus say nothing about how you sell, so they are left out.
   const { data, error } = await (supabase.from("outreach_events") as any)
-    .select("occurred_at, ai_audit")
+    .select("occurred_at, call_audits!inner ( audit )")
     .eq("agent_id", me.id)
     .eq("channel", "call")
-    .eq("ai_audit->>kind", "conversation")
+    .eq("call_audits.audit->>kind", "conversation")
     .order("occurred_at", { ascending: false })
     .limit(COACH_AUDITS)
   if (error) {
-    const reason = /ai_audit/.test(error.message) ? "the database does not have the audit column yet." : "the audits could not be read."
+    const reason = /call_audits/.test(error.message) ? "call audits are not set up in the database." : "the audits could not be read."
     return NextResponse.json({ error: "Audits unavailable", reason }, { status: 500 })
   }
-  const items = ((data ?? []) as Array<{ occurred_at: string; ai_audit: unknown }>)
-    .map((r) => ({ date: usDay(new Date(r.occurred_at)).date, audit: cleanAudit(r.ai_audit) }))
+  const items = ((data ?? []) as Array<{ occurred_at: string; call_audits: { audit: unknown } }>)
+    .map((r) => ({ date: usDay(new Date(r.occurred_at)).date, audit: cleanAudit(r.call_audits.audit) }))
     .filter((r): r is { date: string; audit: CallAudit } => r.audit !== null)
   if (items.length === 0) {
     return NextResponse.json({ error: "No audits", reason: "none of your own conversations has an audit yet." }, { status: 400 })

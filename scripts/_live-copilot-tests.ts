@@ -254,11 +254,14 @@ async function main() {
   for (const r of ["audit", "coach"]) {
     const src = read(`app/api/copilot/${r}/route.ts`)
     const gate = src.indexOf("isAdminInDb(createAdminClient(), user.id)))")
-    check(`${r} route: refused for everyone but the admin, before any call is read`, gate > 0 && gate < src.indexOf("outreach_events"))
+    check(`${r} route: refused for everyone but the admin, before any call is read`, gate > 0 && gate < src.indexOf("outreach_events") && gate < src.indexOf("call_audits"))
   }
-  check("audit route: an update that changes no row is reported as not saved", /error \|\| !savedRows\?\.length/.test(read("app/api/copilot/audit/route.ts")))
+  check("audit route: a save that stores no row is reported as not saved", /error \|\| !savedRows\?\.length/.test(read("app/api/copilot/audit/route.ts")))
   check("audit route: never touches the outcome", !/disposition|stage/.test(read("app/api/copilot/audit/route.ts")))
-  check("migration: adds one column and nothing else", (read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "").match(/;/g) ?? []).length === 2 && !/drop|update |delete|policy/i.test(read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "")))
+  const sql = read("supabase/migrations/20261226000002_call_audits_private.sql").replace(/--.*/g, "")
+  check("migration: the audit table is admin only for every action", /enable row level security/.test(sql) && /revoke all on public\.call_audits from anon, authenticated/.test(sql) && (sql.match(/create policy/g) ?? []).length === 4 && (sql.match(/create policy[^;]*public\.is_admin\(\)/g) ?? []).length === 4)
+  check("migration: audits are copied before the old column goes", sql.indexOf("insert into public.call_audits") > 0 && sql.indexOf("insert into public.call_audits") < sql.indexOf("drop column ai_audit"))
+  check("audits: nothing reads or writes the old column", !/ai_audit/.test(["app/api/copilot/audit/route.ts", "app/api/copilot/coach/route.ts", "app/(dashboard)/calls/page.tsx", "types/database.ts"].map(read).join()))
 
   // ── Prompt ──
   const lead = { companyName: "Example Freight LLC", contactName: null, state: "TX", mcNumber: null, mcStatus: null }
