@@ -185,7 +185,16 @@ async function main() {
 
   const vars = { contact: "Sam", me: "Alex", phone: null, authorityActive: true }
   const ready = [...instantLines(vars), ...scriptLines(vars)]
-  check("ready lines: 15 answers and 5 steps, names filled", ready.length === 20 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. You don't know me\. I saw your broker authority just went active\.$/.test(ready[15].say) && ready[15].ask === "Is now a bad time?")
+  const opener = ready.find((l) => l.id === "opener")!
+  check("ready lines: 15 answers and 7 steps, names filled", ready.length === 22 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. I saw your broker authority just went active\./.test(opener.say))
+  const allThree = (t: string) => /freight agents/.test(t) && /\bAI answers your carrier calls/.test(t) && /software runs your loads/.test(t)
+  check("ready lines: the opener, 'why' and 'what' say all three offers", [opener.say, ...ready.filter((l) => ["why", "what"].includes(l.id)).map((l) => l.say)].every(allThree))
+  check("ready lines: the opener can be said in about 30 seconds", opener.say.split(" ").length <= 75, String(opener.say.split(" ").length))
+  check("ready lines: loads are never promised", !ready.some((l) => /we (have|get|give|send|find) (you )?loads|guarantee/i.test(l.say)))
+  const which = `${opener.say} ${opener.ask}`
+  for (const [w, want] of [["The agents, I guess.", "agents"], ["More business.", "agents"], ["Probably the phone calls.", "ai-calls"], ["The software.", "tms"], ["We already have agents.", null], ["Which agents?", null], ["I don't need the software.", null]] as Array<[string, string | null]>)
+    check(`choice: "${w}" -> ${want ?? "the AI"}`, matchInstant(w, which) === want, matchInstant(w, which) ?? "none")
+  check("choice: the same words count only after that question", matchInstant("More business.", "How are you?") === null && matchInstant("The software.") === null)
   check("ready lines: right name, and invoices never promised", !ready.some((l) => /freightlink|invoice/i.test(l.say + l.ask)))
   check("ready lines: opener does not claim an active authority when it is not", !/went active/.test(scriptLines({ ...vars, authorityActive: false })[0].say))
   check("ready lines: missing names stay visible or are left out, never blank", /I'm \[your name\],/.test(instantLines({ ...vars, me: null })[1].say) && /^Hi, this is Alex/.test(scriptLines({ ...vars, contact: null })[0].say))

@@ -219,7 +219,7 @@ export function LivePanel(props: LivePanelProps) {
   const mainRef = useRef(main)
   mainRef.current = main
   const instantsRef = useRef(instants)
-  instantsRef.current = instants
+  instantsRef.current = [...instants, ...steps]
 
   const heard = useCallback(
     (id: number, text: string, stoppedAt: number, waited: boolean) => {

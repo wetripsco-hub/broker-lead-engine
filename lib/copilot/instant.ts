@@ -27,6 +27,9 @@ interface Rule extends ReadyLine {
   reply?: { match: RegExp; after: RegExp }
 }
 
+const DEMO = "Give me 15 minutes on a screen share. We set up your free marketplace profile, and I build one real load with you in the software."
+const WHICH = "Which one would help you most right now?"
+
 const RULES: Rule[] = [
   {
     id: "remove",
@@ -42,7 +45,7 @@ const RULES: Rule[] = [
     match: /\b((can't|cant|cannot|can not|couldn't|couldnt|could not|didn't|didnt|did not|don't|dont) (really |quite )?(understand( (you|it|what|that|a word)|$)|hear you|catch that|get what you)|(can't|cant|couldn't|couldnt|could not|didn't quite|did not quite) (really )?get (it|you|that)\b|(you're|you are|youre|your phone is|the line is) (breaking up|cutting out|muffled)|hard to (hear|understand)|(speak|talk) (up|slower|louder)|slow down|say that again|what did you (just )?say)/,
     // Answered better by the reason for the call.
     not: /\bcalling (me |us )?(for|about)\b|\bwhy (are|did) you call/,
-    say: "Sorry, let me slow down. I'm [me], from LoadLinkers. We make simple software for new brokers.",
+    say: "Sorry, let me slow down. I'm [me], from LoadLinkers. We help new brokers find freight agents and run their loads.",
     ask: "Can you hear me clearly now?",
     means: { en: "They could not hear or follow you. Slow down.", ur: "Unhein aap ki baat samajh nahi aayi. Aahista bolein." },
   },
@@ -50,8 +53,8 @@ const RULES: Rule[] = [
     id: "expensive",
     label: "Too expensive",
     match: /\b(too (high|expensive|pricey|steep)|too much (money|for)|that's too much|(pretty|very|really|so|kind of|kinda|bit|little|sounds|that's|thats|it's|its) expensive|can't afford|cant afford|can you (negotiate|go lower|do (any )?better)|negotiate|discount|(lower|better) price|cheaper)\b/,
-    say: "Fair enough. Let me build one of your real loads with you in 15 minutes, then you decide if it's worth it.",
-    ask: "Tomorrow morning or afternoon?",
+    say: "Fair enough. You can start with the marketplace, that part is free. Then judge the software on one of your real loads.",
+    ask: "Do you have 15 minutes tomorrow, morning or afternoon?",
     means: { en: "They think the price is too high.", ur: "Unhein qeemat zyada lag rahi hai." },
   },
   {
@@ -59,8 +62,8 @@ const RULES: Rule[] = [
     label: "Price",
     match: /\b(how much (is|are|does|do|would|will|for|you)\b|how much$|what (does|do|will|would) (it|this|that|you) (cost|charge|run)|what('s| is| are)? (the|your) (price|prices|pricing|cost|rate|rates|fee|fees)\b|(is|are) (it|this|that|there) (a )?(free|cost|fee|charge)|(monthly|per month|a month) (cost|fee|price)|pricing)/,
     not: /how much (time|longer|experience|freight)|how much (does|do|is|are) (the |a |your )?(insurance|bond|load)/,
-    say: "It starts at $69 a month for one user, with a 7-day free trial and no card.",
-    ask: "Can I build one of your real loads with you first, so you can judge it?",
+    say: "Meeting freight agents is free. The software starts at $69 a month, with a 7-day free trial and no card.",
+    ask: "Which one do you want to see first, the agents or the software?",
     means: { en: "They want to know the price.", ur: "Woh qeemat poochh rahe hain." },
   },
   {
@@ -68,26 +71,26 @@ const RULES: Rule[] = [
     label: "Wants loads",
     match: /\b((get|give|find|send|offer|provide|have|got|sell|bring) (me |us |any |some |you |more )*(loads|freight|shippers|customers)\b|(need|want|looking for) (some |more |any )?(loads|freight|shippers))/,
     not: /\b(we|i|they) (already )?(don't |dont )?(have|got|get|find|sell|send|give|offer|provide)\b|if (i|we)|when (i|we)/,
-    say: "We don't sell loads. We make the software you run them on: rate cons, carrier checks and tracking in one place.",
-    ask: "How are you doing your rate cons right now?",
-    means: { en: "They think you can give them loads.", ur: "Woh samajh rahe hain ke aap loads dete hain." },
+    say: "We don't sell loads, but we can introduce you to freight agents. They work under your authority and get paid only on loads they bring. Joining is free.",
+    ask: "Do you have any agents now, or is it just you?",
+    means: { en: "They want business. Offer the agents, never promise loads.", ur: "Unhein kaam chahiye. Agents ki baat karein, loads ka wada na karein." },
   },
   {
     id: "not-interested",
     label: "Not interested",
     match: /\b(not (really |that |very )?interested|no interest|no,? thank(s| you)|(don't|dont|do not) need (it|that|this|one|any|anything)\b|not for (me|us))|^(no,? |yeah,? |nah,? )?(we're|we are|i'm|i am|were|im) (good|all set|fine|okay|ok)( (thanks|thank you|right now|for now))*$/,
     not: /how are you|how about you|how you doing|have a|use a/,
-    say: "No problem. Before I go, is that because you already have a system, or you are just not there yet?",
-    ask: "",
-    means: { en: "They are saying no. Ask why once, then be polite.", ur: "Woh mana kar rahe hain. Aik dafa wajah poochhein, phir adab se." },
+    say: "No problem. One thing before I go: meeting freight agents through us is free, and it works with any system.",
+    ask: "Can I text you that link, or is it just too early?",
+    means: { en: "They are saying no. Offer the free link once, then be polite.", ur: "Woh mana kar rahe hain. Aik dafa free link ka poochhein, phir adab se." },
   },
   {
     id: "software",
     label: "Has software",
     match: /\b((have|got|use|using|on|with|bought|run|running) (a |an |our |my |the |our own |another |this )*(system|software|tms|program|platform|ascend|ascendtms|tai|turvo|mcleod|aljex|rose rocket|revenova|brokerpro|broker pro|axon|truckbase|loadpilot)\b|already (have|got|use|using) (one|something|that))/,
     not: /(don't|dont|do not|didn't|not|never|no longer|haven't|without) (even |really |currently |yet )?(have|got|get|use|using|on|bought|run|running)\b|(do|does|did) you|\?$|looking for/,
-    say: "Good, which one are you on? I'm not asking you to switch today.",
-    ask: "If you could change one thing about it, what would it be?",
+    say: "Good, keep it. Our freight agents and our AI for carrier calls work with any system.",
+    ask: "Which would help you more, new agents or someone to answer carrier calls?",
     means: { en: "They already use some software.", ur: "Unke paas pehle se software hai." },
   },
   {
@@ -111,7 +114,7 @@ const RULES: Rule[] = [
     id: "who",
     label: "Who is this?",
     match: /\b(who('s| is) (this|calling|that|speaking)|who (are|am i) (you|speaking|talking)|(how|where) did you (get|find) (my|our|this|me|us)|what company|who (are )?you with|where are you calling from|who do you (work for|represent))/,
-    say: "This is [me] with LoadLinkers. We make software for new freight brokers. I found you in the public FMCSA listing.",
+    say: "This is [me] with LoadLinkers. We help new brokers meet freight agents, answer carrier calls and run their loads. I found you in the public FMCSA listing.",
     ask: "Have you moved your first load yet?",
     means: { en: "They want to know who you are.", ur: "Woh poochh rahe hain ke aap kaun hain." },
   },
@@ -119,16 +122,16 @@ const RULES: Rule[] = [
     id: "why",
     label: "Why calling?",
     match: /\b(what (are|were|is|r) (you|u|this) (guys )?(even )?calling (me |us |here )?(for|about)|what (is|was) (this|the|your) call (for|about)|(why|what) (are|did) you (guys )?call(ing)?( me| us| here)?$|why (are|did) you (guys )?call(ing)?\b|what('s| is) (the|your) (reason|purpose|point)|what do you want( from (me|us))?$|what('s| is) (this|it) (call )?(all )?about)/,
-    say: "Sorry, I was not clear. We make software for new freight brokers. It makes your rate cons and checks your carriers in one place.",
-    ask: "How do you make your rate cons today, by hand or in a system?",
-    means: { en: "They do not know why you are calling. Say it in one line.", ur: "Unhein pata nahi ke aap ne call kyun ki. Aik line mein batayein." },
+    say: "Sorry, I was not clear. I'm calling to help you grow. We introduce you to freight agents for free, our AI answers your carrier calls, and our software runs your loads.",
+    ask: WHICH,
+    means: { en: "They do not know why you are calling. Say what they get.", ur: "Unhein pata nahi ke aap ne call kyun ki. Batayein ke unhein kya milega." },
   },
   {
     id: "not-started",
     label: "Not started yet",
     match: /\b((still|just) (getting|waiting|working on|setting)\b.*(insurance|bond|authority|set ?up|paperwork|license|things|started)|waiting (on|for) (my |our |the )?(insurance|bond|authority|mc)|(haven't|havent|have not|not) (really |even |quite )?(started|moved (a|any|our|my)|(up and )?running|operating|operational|active)( yet)?|not (there|ready) yet|just (starting|getting started|started))/,
-    say: "Then this is the right time, before the habits set in.",
-    ask: "What are you planning to use for rate cons and carrier checks?",
+    say: "Then this is the right time. Once your authority is active, we introduce you to freight agents, and your system is ready for the first load.",
+    ask: "What are you waiting for, the bond, the insurance, or your first customer?",
     means: { en: "They have not started moving loads yet.", ur: "Unhon ne abhi loads chalana shuru nahi kiya." },
   },
   {
@@ -139,23 +142,23 @@ const RULES: Rule[] = [
       match: /\b((looking|searching) for (it|one|that)\b|(no|not),? (i |we )?(didn't|didnt|did not|haven't|havent|have not)\b|^(no,? )?not yet)/,
       after: /\b(moved?|booked?|hauled?|had) (your |a |any |the )*(first )?loads?\b/i,
     },
-    say: "That's fine. This is the right time to set things up, before your first load.",
-    ask: "When you get it, how will you make the rate con and check the carrier?",
-    means: { en: "They have not moved a load yet. Do not offer them loads.", ur: "Unhon ne abhi pehla load nahi chalaya. Load dene ka wada na karein." },
+    say: "That's where most new brokers get stuck. We introduce you to freight agents who work under your authority and get paid only on loads they bring.",
+    ask: "Are you looking for customers yourself, or do you want an agent to help?",
+    means: { en: "They have no load yet. Offer the agents, never promise loads.", ur: "Unhon ne abhi pehla load nahi chalaya. Agents ki baat karein, load ka wada na karein." },
   },
   {
     id: "what",
     label: "What do you do?",
     match: /\b((tell|explain to|explain) ?(me|us)? (again )?what (exactly )?(you|you guys|your (company|software|product)|it|this) (exactly |actually )?(do|does|is|guys do|offer|sell)\b|what (exactly )?(do|does|is it) (you|you guys|your (company|software|product)|load ?linkers?) (guys )?(exactly |actually )?(do|offer|sell)\b|what are you selling\b|what('s| is|s)? (a |an |the |this )?(load ?-?(linkers?|lickers?|liquor|lincoln|link)|low ?-?(linkers?|lickers?|liquor))\b)/,
-    say: "We make simple software for new freight brokers. You make rate cons in one click, and it checks carriers for you.",
-    ask: "How do you make your rate cons today, by hand or in a system?",
+    say: "Three things for new brokers. We introduce you to freight agents for free, our AI answers your carrier calls, and our software runs your loads.",
+    ask: WHICH,
     means: { en: "They want to know what LoadLinkers does.", ur: "Woh poochh rahe hain ke LoadLinkers kya karta hai." },
   },
   {
     id: "interested",
     label: "Interested",
     match: /\b(tell me (more|about it)|how (does|do|would|will) (it|this|that|you) work|what (does|do) (it|this|you) do\b|(sounds|that's|thats) (good|great|interesting)|(i'm|im|i am|we're|might be|would be|be|yeah|yes) interested|show me|sign me up|i('d| would) (like|love) to (see|try|know))/,
-    say: "Give me 15 minutes on a screen share and I'll build one of your real loads with you, start to finish.",
+    say: DEMO,
     ask: "Does tomorrow morning or afternoon work better?",
     means: { en: "They want to hear more. Get a time.", ur: "Woh mazeed janna chahte hain. Waqt tay karein." },
   },
@@ -186,6 +189,31 @@ export function answerFor(idOrLabel: string, v: LiveVars, brand: string): ReadyL
   return fill({ id: r.id, label: r.label, say: own(say), ask: r.ask, means: { en: own(r.means.en), ur: own(r.means.ur) } }, v)
 }
 
+/** The three offers: a step button each, shown at once when they pick one. */
+const CHOICES: (Omit<ReadyLine, "means"> & { match: RegExp })[] = [
+  {
+    id: "agents",
+    label: "Freight agents",
+    match: /\b(agents?|loads?|freight|business|customers?|clients?|market ?place|the first|number one)\b/,
+    say: "Joining is free. We check every agent, then introduce you. They work under your authority and get a share only on the loads they bring.",
+    ask: "Do you want an agent with their own customers, or help covering your loads?",
+  },
+  {
+    id: "ai-calls",
+    label: "AI calls",
+    match: /\b(calls?|calling|phones?|ai|the second|number two)\b/,
+    say: "When you post a load, our AI answers every carrier call, day and night. It checks the carrier with FMCSA and sends you the offer to approve.",
+    ask: "Who answers your carrier calls today, you or someone else?",
+  },
+  {
+    id: "tms",
+    label: "Software",
+    match: /\b(software|system|tms|rate cons?|the (third|last)|number three)\b/,
+    say: "It makes your rate con in one click, checks the carrier for you, and shows your profit on every load.",
+    ask: "How do you make your rate cons today, by hand or in a system?",
+  },
+]
+
 /** `weSaid`: our own words just before, for replies that mean nothing without the question. */
 export function matchInstant(brokerSaid: string, weSaid = ""): string | null {
   const text = normal(brokerSaid)
@@ -193,6 +221,10 @@ export function matchInstant(brokerSaid: string, weSaid = ""): string | null {
   for (const r of RULES) {
     if (r.match.test(plain) && !(r.not && r.not.test(text))) return r.id
     if (r.reply && r.reply.match.test(plain) && r.reply.after.test(weSaid)) return r.id
+  }
+  // They picked one of the three offers. A question or a "no" needs a real answer instead.
+  if (/\bwhich (one |of (these|those) )?would help\b/i.test(weSaid) && !/\?$|\b(not|no|none|don't|dont|already|have|what|how|which|why)\b/.test(text)) {
+    return CHOICES.find((c) => c.match.test(plain))?.id ?? null
   }
   return null
 }
@@ -206,19 +238,19 @@ export function scriptLines(v: LiveVars): ReadyLine[] {
     {
       id: "opener",
       label: "Opener",
-      say: `${hi} this is ${me} with LoadLinkers, on a recorded line. You don't know me. ${
+      say: `${hi} this is ${me} with LoadLinkers, on a recorded line. ${
         v.authorityActive ? "I saw your broker authority just went active." : "I found you in the public FMCSA listing."
-      }`,
-      ask: "Is now a bad time?",
+      } We help new brokers with three things. We introduce you to freight agents who can bring you business, for free. Our AI answers your carrier calls, day and night. And our software runs your loads in one place.`,
+      ask: WHICH,
       means: none,
     },
-    { id: "question", label: "Question", say: "Can I ask you one quick question about how you run your loads?", ask: "How are you doing your rate cons right now?", means: none },
-    { id: "demo", label: "Ask for demo", say: "Give me 15 minutes on a screen share and I'll build one of your real loads with you, start to finish.", ask: "Does tomorrow morning or afternoon work better?", means: none },
-    { id: "lock", label: "Lock it in", say: "Great, let's lock in the time now. It takes 15 minutes, and we will use one of your real loads.", ask: "What is the best email for the invite?", means: none },
+    ...CHOICES.map(({ match: _, ...line }) => ({ ...line, means: none })),
+    { id: "demo", label: "Ask for demo", say: DEMO, ask: "Does tomorrow morning or afternoon work better?", means: none },
+    { id: "lock", label: "Lock it in", say: "Great, let's lock in the time now. It takes 15 minutes, and your marketplace profile will be ready at the end.", ask: "What is the best email for the invite?", means: none },
     {
       id: "voicemail",
       label: "Voicemail",
-      say: `${hi} this is ${me} with LoadLinkers. We make simple software for new freight brokers: rate cons, carrier checks and tracking in one place. ${
+      say: `${hi} this is ${me} with LoadLinkers. We introduce new brokers to freight agents for free, answer carrier calls with AI, and make simple software to run loads. ${
         v.phone ? `My number is ${v.phone}. ` : ""
       }I'll try you again. Have a good day.`,
       ask: "",

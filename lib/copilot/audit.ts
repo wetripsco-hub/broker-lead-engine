@@ -124,7 +124,7 @@ const OUTCOME_HELP: Partial<Record<DispositionKey, string>> = {
 export function auditSystemPrompt(knowledge: string, campaign: Campaign | null = null): string {
   const about = campaign
     ? "from the campaign below to a business on its lead list, called the broker here whatever they do. The goal of the call is the one in the SCRIPT. Where this text says demo, read that goal; where it says LoadLinkers, read the company in the SCRIPT"
-    : "from LoadLinkers to a new US freight broker. The goal of the call was a 15-minute screen-share demo with a set time, or permission to text the trial link"
+    : "from LoadLinkers to a new US freight broker. The goal of the call was a 15-minute screen-share demo with a set time, or permission to text the marketplace or trial link"
   const source = campaign
     ? `FACTS (the campaign's own SCRIPT; there is no other source)\n${campaign.name}\n${campaign.script || "(not written yet)"}`
     : `FACTS\n${COPILOT_FACTS}\n\nKNOWLEDGE BASE\n${knowledge || "(empty)"}`
@@ -151,7 +151,7 @@ Reply with only this JSON:
   "headline": "one sentence on what decided the call",
   "checks": {
     "recorded_line": did they say the line is recorded,
-    "clear_opener": did they say their name, LoadLinkers and why they call,
+    "clear_opener": did they say their name, LoadLinkers, why they call and what the broker gets from it,
     "asked_question": did they ask about the broker's business,
     "let_them_talk": did the broker get room to talk without being cut off,
     "asked_for_demo_with_time": did they ask for a demo and offer a day or time

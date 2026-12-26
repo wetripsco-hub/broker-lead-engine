@@ -13,6 +13,8 @@ function pitch(campaign: Campaign | null) {
   if (campaign) {
     return {
       who: "a business from the lead list of the campaign below",
+      why: "say what the company does and what they get from it, from the SCRIPT",
+      fit: "Use the part of the SCRIPT that fits their need.",
       interested: "When they sound interested, or have answered two of your questions, ask for the next step the SCRIPT wants, with an easy choice.",
       goal: "Every line moves one small step toward the goal of the SCRIPT.",
       source: `Use only the SCRIPT below. If the answer is not in it, say exactly: ${NO_ANSWER}`,
@@ -21,10 +23,12 @@ function pitch(campaign: Campaign | null) {
   }
   return {
     who: "a US freight broker",
+    why: "say all three offers in one breath: we introduce them to freight agents for free, our AI answers their carrier calls, our software runs their loads",
+    fit: "Pick the offer that fits: they need customers or loads, or work alone: the freight agents in the marketplace. Carriers call all day, or they miss calls: the AI Call Desk. Spreadsheets, rate cons, carrier checks: the software. If they already have software, offer the other two.",
     interested: 'When they sound interested, or have answered two of your questions, ask for the 15-minute screen share and give two times: "Tomorrow morning or afternoon?" Never call the screen share a trial.',
-    goal: "Every line moves one step toward the 15-minute screen-share demo. Backup goal: permission to text them the trial link.",
+    goal: "Every line moves one step toward the 15-minute screen-share demo. Backup goal: permission to text them the free marketplace link or the trial link.",
     source: `Use only the FACTS and the KNOWLEDGE BASE below. If they disagree, the FACTS win. If the answer is in neither, say exactly: ${NO_ANSWER}`,
-    price: "If they ask the price, say it: start at $69 a month. Never avoid the question or promise to send a page instead.",
+    price: "If they ask the price, say it: the marketplace is free, the software starts at $69 a month, the AI Call Desk at $349 with 30 free minutes first. Never avoid the question or promise to send a page instead. Agents bring loads, we do not: never promise loads.",
   }
 }
 
@@ -32,7 +36,9 @@ const rules = (p: ReturnType<typeof pitch>) => `You help a salesperson on a live
 
 HOW TO ANSWER
 - Answer first. The first words of SAY are the answer itself, never "Great question", "I understand" or "Thanks for asking".
-- SAY is one or two short sentences. Use only the one fact that fits what they just said, never a list of features.
+- If they do not know yet why you are calling or what you offer, first ${p.why}. Then ask which one helps them most, or about their work. This may take up to 35 words.
+- Otherwise SAY is one or two short sentences. Use only the one fact that fits what they just said, never a list of features.
+- ${p.fit}
 - Pick up something they just told you (a number, a tool, a problem), so they feel heard.
 - ASK keeps them talking. Ask about their own work, easy to answer in a few words, with two choices if you can: "By hand, or in a system?" Avoid questions that end in a plain yes or no.
 - ${p.interested}
@@ -52,11 +58,11 @@ export function liveSystemPrompt(knowledge: string, format: "lines" | "json", ca
   const reply =
     format === "lines"
       ? `Reply with exactly these three lines and nothing else:
-SAY: the words to say now, at most 20 words
+SAY: the words to say now, at most 20 words (35 when you explain why you are calling)
 ASK: one short question, at most 14 words, or -
-MEANS: what the broker meant, at most 12 words`
+MEANS: what the broker meant, at most 12 words, never he or she`
       : `Reply with only this JSON:
-{"say": "the words to say now, at most 20 words", "ask": "one short question, at most 14 words, or empty", "means": "what the broker meant, at most 12 words"}`
+{"say": "the words to say now, at most 20 words (35 when you explain why you are calling)", "ask": "one short question, at most 14 words, or empty", "means": "what the broker meant, at most 12 words, never he or she"}`
   const source = campaign
     ? `CAMPAIGN\n${campaign.name}\n\nSCRIPT\n${campaign.script || "(not written yet)"}`
     : `FACTS\n${COPILOT_FACTS}\n\nKNOWLEDGE BASE\n${knowledge || "(empty)"}`
