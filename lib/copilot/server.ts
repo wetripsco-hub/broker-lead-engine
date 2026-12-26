@@ -63,13 +63,13 @@ const MAX_PER_CALL = 80
 const MIN_GAP_MS = 1_500
 const callUsage = new Map<string, { count: number; last: number }>()
 
-export function checkRateLimit(callKey: string): boolean {
+export function checkRateLimit(callKey: string, { max = MAX_PER_CALL, gapMs = MIN_GAP_MS } = {}): boolean {
   const now = Date.now()
   if (callUsage.size > 500) {
     for (const [k, v] of callUsage) if (now - v.last > 3 * 3600_000) callUsage.delete(k)
   }
   const u = callUsage.get(callKey) ?? { count: 0, last: 0 }
-  if (u.count >= MAX_PER_CALL || now - u.last < MIN_GAP_MS) return false
+  if (u.count >= max || now - u.last < gapMs) return false
   callUsage.set(callKey, { count: u.count + 1, last: now })
   return true
 }

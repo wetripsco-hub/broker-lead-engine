@@ -11,9 +11,6 @@ export interface Suggestion {
   replies: string[]
   next_question: string
   not_in_manual: boolean
-  /** Admin on the local app only: which AI answered, and why Claude did not. */
-  provider?: "claude" | "gemini"
-  claude_note?: string
 }
 
 /** Login state of Claude on this computer, for the admin's panel. */

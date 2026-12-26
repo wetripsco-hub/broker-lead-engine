@@ -19,6 +19,7 @@ import {
   saveCallTranscript,
 } from "@/app/(dashboard)/leads/[id]/call-actions"
 import { CopilotPanel } from "@/components/copilot/copilot-panel"
+import { LivePanel } from "@/components/copilot/live-panel"
 import type { CallWrapUp } from "@/lib/copilot/types"
 import { DISPOSITION_LABEL, DISPOSITION_MENU, isSmsPermissionOutcome } from "@/lib/call-dispositions"
 import { OUTCOME_NEXT_ACTION } from "@/lib/call-script/script"
@@ -44,7 +45,7 @@ interface DialerModalProps {
   brokerName: string | null
   /** Copilot preference chosen on the lead page before dialing. */
   copilotOn?: boolean
-  /** Admin's own calls: show why an AI summary is missing. Agents' screen is unchanged. */
+  /** Admin's own calls: the live screen, and why an AI summary is missing. Agents' screen is unchanged. */
   adminCopilot?: boolean
   /** For the call script panel: the lead's contact name, the caller's name, the admin-set callback number. */
   contactName?: string | null
@@ -724,15 +725,30 @@ export function DialerModal({
         )}
       </div>
 
-      <CopilotPanel
-        leadId={leadId}
-        initialOn={copilotOn}
-        callId={eventIdRef.current}
-        callLive={phase === "dialing" || phase === "active"}
-        getSources={getSources}
-        onTranscript={handleTranscript}
-        adminCopilot={adminCopilot}
-      />
+      {adminCopilot ? (
+        <LivePanel
+          leadId={leadId}
+          initialOn={copilotOn}
+          callId={eventIdRef.current}
+          callLive={phase === "dialing" || phase === "active"}
+          callEnded={isEnded}
+          digitKeysFree={!keypadOpen || !isActive}
+          contactName={contactName}
+          agentName={agentName}
+          callbackPhone={callbackPhone}
+          getSources={getSources}
+          onTranscript={handleTranscript}
+        />
+      ) : (
+        <CopilotPanel
+          leadId={leadId}
+          initialOn={copilotOn}
+          callId={eventIdRef.current}
+          callLive={phase === "dialing" || phase === "active"}
+          getSources={getSources}
+          onTranscript={handleTranscript}
+        />
+      )}
       {askSupport && (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
           <span>Client asked something you don&apos;t know?</span>

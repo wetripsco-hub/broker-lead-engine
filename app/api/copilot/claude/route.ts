@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server"
 import { canUseClaudeLocal } from "@/lib/copilot/claude-guard"
 import { claudeLiveModel, closeClaude, SIGN_IN_TEXT, warmClaude, type ClaudeStatus } from "@/lib/copilot/claude-local"
 import { loadKnowledge } from "@/lib/copilot/kb"
-import { suggestSystemPrompt } from "@/lib/copilot/suggest-prompt"
+import { liveSystemPrompt } from "@/lib/copilot/live-answer"
 import type { ClaudePanelStatus } from "@/lib/copilot/types"
 
 // Admin on the local app only. Everyone else gets 404, and the panel ignores it.
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   const supabase = await allowed(request)
   if (!supabase) return NextResponse.json({ error: "Not found" }, { status: 404 })
   const kb = await loadKnowledge(supabase, "")
-  const status = await warmClaude({ system: suggestSystemPrompt(kb.text, kb.empty), model: claudeLiveModel() })
+  const status = await warmClaude({ system: liveSystemPrompt(kb.text, "lines"), model: claudeLiveModel() })
   return NextResponse.json(describe(status))
 }
 

@@ -48,8 +48,8 @@ export function CallButton(props: CallButtonProps) {
 
 function AdminCallButton({ leadId, agentId, brokerPhone, brokerName, brokerState, contactName = null, agentName = null, callbackPhone = null, callerNumber = null, campaignScript = null, doNotCall = false }: CallButtonProps) {
   const [open, setOpen] = useState(false)
-  // Off by default; not remembered between visits so it is never on by accident.
-  const [copilotOn, setCopilotOn] = useState(false)
+  // The admin's own calls: on by default (agents: off, below).
+  const [copilotOn, setCopilotOn] = useState(true)
   const [confirm, setConfirm] = useState<{ time: string; weekday: string | null } | null>(null)
 
   useEffect(() => {
