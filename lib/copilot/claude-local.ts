@@ -11,7 +11,7 @@ const STATUS_TTL_MS = 10 * 60_000
 
 export const SIGN_IN_TEXT = "Open a terminal, run `claude`, sign in, then try again."
 
-export const claudeLiveModel = () => process.env.CLAUDE_LIVE_MODEL || "claude-haiku-5-5"
+export const claudeLiveModel = () => process.env.CLAUDE_LIVE_MODEL || "claude-sonnet-5-6"
 
 export type ClaudeStatus =
   | { state: "signed_in"; plan: string | null }
