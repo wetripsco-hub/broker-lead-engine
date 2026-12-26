@@ -28,9 +28,16 @@ export function addResult(prev: Bubble[], speaker: Speaker, text: string, isFina
   return base === last ? prev.with(i, next) : [...prev, next]
 }
 
-/** Everything heard, with the words that are not final yet: the last ones of a call never become final. */
-export function toTurns(bubbles: Bubble[]): Turn[] {
-  return bubbles.map((b) => ({ speaker: b.speaker, text: `${b.text} ${b.interim}`.trim() })).filter((t) => t.text)
+export const UNCLEAR = "(unclear)"
+
+/**
+ * Everything heard, with the words that are not final yet: the last ones of a call never become
+ * final. `markGuesses` puts "(unclear)" after those, because Deepgram often gets them wrong.
+ */
+export function toTurns(bubbles: Bubble[], markGuesses = false): Turn[] {
+  return bubbles
+    .map((b) => ({ speaker: b.speaker, text: `${b.text} ${b.interim}${markGuesses && b.interim ? ` ${UNCLEAR}` : ""}`.trim() }))
+    .filter((t) => t.text)
 }
 
 const key = (w: string) => w.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9$']/g, "")

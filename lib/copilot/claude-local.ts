@@ -11,7 +11,14 @@ const STATUS_TTL_MS = 10 * 60_000
 
 export const SIGN_IN_TEXT = "Open a terminal, run `claude`, sign in, then try again."
 
-export const claudeLiveModel = () => process.env.CLAUDE_LIVE_MODEL || "claude-sonnet-5-6"
+/**
+ * Measured on this computer, broker's words to a full line: Opus 5.6 at medium effort 1.3 to 1.6 s,
+ * Sonnet 5.6 without thinking 1.2 to 1.4 s (with thinking up to 2.8 s).
+ */
+export function claudeLive(): Pick<ClaudeAsk, "model" | "effort" | "think"> {
+  const model = process.env.CLAUDE_LIVE_MODEL || "claude-opus-5-6"
+  return /opus/.test(model) ? { model, effort: "medium" } : { model, effort: "low", think: false }
+}
 
 /** The audit after a call may take longer, so it uses a stronger model than the live line. */
 export const claudeAuditModel = () => process.env.CLAUDE_AUDIT_MODEL || "claude-opus-5-6"
@@ -27,6 +34,8 @@ export interface ClaudeAsk {
   user: string
   model: string
   effort?: "low" | "medium" | "high"
+  /** False = write at once, without thinking first. */
+  think?: boolean
   timeoutMs: number
   /** "live" answers replace each other and stop with the call; a "task" (summary) runs to its end. */
   kind: "live" | "task"
@@ -74,11 +83,14 @@ export function claudeEnv(source: Record<string, string | undefined> = process.e
   )
 }
 
-function options(p: { system: string; model: string; effort?: ClaudeAsk["effort"] }): Options {
+type Setup = Pick<ClaudeAsk, "system" | "model" | "effort" | "think">
+
+function options(p: Setup): Options {
   return {
     model: p.model,
     systemPrompt: p.system,
     effort: p.effort ?? "low",
+    ...(p.think === false ? { thinking: { type: "disabled" as const } } : {}),
     tools: [],
     mcpServers: {},
     strictMcpConfig: true,
@@ -92,7 +104,7 @@ function options(p: { system: string; model: string; effort?: ClaudeAsk["effort"
 }
 
 const sdk = () => import("@anthropic-ai/claude-agent-sdk")
-const keyOf = (p: { system: string; model: string; effort?: string }) => `${p.model}|${p.effort ?? "low"}|${p.system}`
+const keyOf = (p: Setup) => `${p.model}|${p.effort ?? "low"}|${p.think !== false}|${p.system}`
 
 function touch() {
   if (pool.idle) clearTimeout(pool.idle)
@@ -123,7 +135,7 @@ function track(kind: Proc["kind"], close: () => void): Proc {
   return proc
 }
 
-function startWarm(p: { system: string; model: string; effort?: ClaudeAsk["effort"] }) {
+function startWarm(p: Setup) {
   const key = keyOf(p)
   if (pool.warm?.key === key) return
   dropWarm()
@@ -160,7 +172,7 @@ async function readStatus(): Promise<ClaudeStatus> {
   })
   try {
     const { query } = await sdk()
-    q = query({ prompt: noPrompt(), options: options({ system: "-", model: claudeLiveModel() }) })
+    q = query({ prompt: noPrompt(), options: options({ system: "-", model: claudeLive().model }) })
     const info = await Promise.race([
       q.accountInfo(),
       new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("timeout")), 20_000))),
@@ -197,7 +209,7 @@ export async function claudeStatus(): Promise<ClaudeStatus> {
 }
 
 /** Called when the dialer opens. */
-export async function warmClaude(p: { system: string; model: string }): Promise<ClaudeStatus> {
+export async function warmClaude(p: Setup): Promise<ClaudeStatus> {
   touch()
   const status = await claudeStatus()
   if (status.state === "signed_in") startWarm(p)

@@ -759,6 +759,7 @@ export function DialerModal({
           contactName={contactName}
           agentName={agentName}
           callbackPhone={callbackPhone}
+          campaignScript={campaignScript}
           getSources={getSources}
           onTranscript={handleTranscript}
           afterCall={<AfterCallAudit state={auditState} onRetry={auditCall} />}

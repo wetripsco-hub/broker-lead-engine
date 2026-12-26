@@ -22,12 +22,15 @@ interface Options {
   onBrokerUtterance: () => void
   /** The admin's screen: turns in the order they were spoken, and our company name recognised. */
   precise?: boolean
+  /** Another company name to listen for, instead of LoadLinkers. Only with `precise`. */
+  brand?: string | null
 }
 
 // nova-3, en-US, interim results, smart formatting, 800 ms endpointing.
 const LISTEN_URL =
   "wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&interim_results=true&smart_format=true&endpointing=800"
-const PRECISE_URL = `${LISTEN_URL}&keyterm=LoadLinkers&keyterm=FMCSA`
+const preciseUrl = (brand: string | null) =>
+  `${LISTEN_URL}${(brand ? [brand] : ["LoadLinkers", "FMCSA"]).map((w) => `&keyterm=${encodeURIComponent(w)}`).join("")}`
 // Reconnects after a failed/closed connection: 1 s, 2 s, 4 s, then give up.
 const MAX_RETRIES = 3
 
@@ -47,7 +50,7 @@ interface Channel {
  * `enabled` is false. Browsers get a short-lived token from our server — the
  * real Deepgram key never reaches the client.
  */
-export function useTranscription({ enabled, getSources, onBrokerActivity, onBrokerUtterance, precise = false }: Options) {
+export function useTranscription({ enabled, getSources, onBrokerActivity, onBrokerUtterance, precise = false, brand = null }: Options) {
   const [bubbles, setBubbles] = useState<Bubble[]>([])
   const [status, setStatus] = useState<TranscriptionStatus>("off")
   // Why the last connection failed, e.g. "closed (code 1006)". Never contains the token.
@@ -57,6 +60,8 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
   const channelsRef = useRef<Channel[]>([])
   const cbRef = useRef({ onBrokerActivity, onBrokerUtterance, getSources })
   cbRef.current = { onBrokerActivity, onBrokerUtterance, getSources }
+  const brandRef = useRef(brand)
+  brandRef.current = brand
 
   const recomputeStatus = useCallback(() => {
     const chs = channelsRef.current
@@ -115,7 +120,7 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
         // temporary token goes in the Sec-WebSocket-Protocol header as
         // ["bearer", <jwt>]. (Verified against Deepgram: ?access_token= and
         // ["token", <jwt>] never open the socket.)
-        const ws = new WebSocket(precise ? PRECISE_URL : LISTEN_URL, ["bearer", token])
+        const ws = new WebSocket(precise ? preciseUrl(brandRef.current) : LISTEN_URL, ["bearer", token])
         ch.ws = ws
 
         ws.onopen = () => {

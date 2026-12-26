@@ -37,6 +37,7 @@ async function main() {
     try {
       const r = await runAudit({
         knowledge: "",
+        campaign: null,
         call: { today: today.text, callDate: today.text, company: "Example Freight LLC", contact: "Sam Test", state: "TX", authority: "Active", transcript },
         today: today.date,
         mayText: false,

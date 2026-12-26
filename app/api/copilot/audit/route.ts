@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { isAdminInDb } from "@/lib/voice-agents/admin-check"
+import { loadCampaign } from "@/lib/copilot/campaign"
 import { usDay } from "@/lib/copilot/audit"
 import { runAudit } from "@/lib/copilot/audit-run"
 import { canUseClaudeLocal } from "@/lib/copilot/claude-guard"
@@ -13,6 +14,7 @@ export const maxDuration = 60
 
 interface CallRow {
   id: string
+  lead_id: string
   occurred_at: string
   transcript: string | null
   ai_summary: string | null
@@ -45,7 +47,7 @@ export async function POST(request: Request) {
   const events = () => supabase.from("outreach_events") as any
   const { data } = await events()
     .select(
-      "id, occurred_at, transcript, ai_summary, agents ( user_id ), leads ( sms_consent_at, do_not_call, brokers ( company_name, contact_name, state, mc_status ) )",
+      "id, lead_id, occurred_at, transcript, ai_summary, agents ( user_id ), leads ( sms_consent_at, do_not_call, brokers ( company_name, contact_name, state, mc_status ) )",
     )
     .eq("id", eventId)
     .eq("channel", "call")
@@ -63,10 +65,15 @@ export async function POST(request: Request) {
 
   const today = usDay(new Date())
   const broker = call.leads?.brokers
-  const [kb, useClaude] = await Promise.all([loadKnowledge(supabase, transcript), canUseClaudeLocal(request, user.id)])
+  const [kb, campaign, useClaude] = await Promise.all([
+    loadKnowledge(supabase, transcript),
+    loadCampaign(supabase, call.lead_id),
+    canUseClaudeLocal(request, user.id),
+  ])
   try {
     const { value, provider, note } = await runAudit({
-      knowledge: kb.text,
+      knowledge: campaign ? "" : kb.text,
+      campaign,
       call: {
         today: today.text,
         callDate: usDay(new Date(call.occurred_at)).text,

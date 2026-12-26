@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
+import { loadCampaign } from "@/lib/copilot/campaign"
 import { getCopilotContext } from "@/lib/copilot/server"
 
 // Lead card, opening script and consent flag for the call screen. Talks only
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const ctx = await getCopilotContext(supabase, user.id, leadId)
+  const [ctx, campaign] = await Promise.all([getCopilotContext(supabase, user.id, leadId), loadCampaign(supabase, leadId)])
   if (!ctx) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
-  return NextResponse.json(ctx)
+  return NextResponse.json({ ...ctx, campaign })
 }

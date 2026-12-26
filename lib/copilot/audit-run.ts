@@ -1,5 +1,6 @@
 // Runs the audit and the coaching: Claude first on this computer, Gemini as the fallback.
 import { auditSystemPrompt, auditUserPrompt, COACH_SYSTEM, coachUserPrompt, parseAudit, parseCoaching } from "./audit"
+import type { Campaign } from "./campaign"
 import { claudeAuditModel, claudeJson } from "./claude-local"
 import { failureText, generateJson } from "./llm"
 
@@ -30,6 +31,7 @@ async function run<T>({ system, user, useClaude, check }: Job<T>): Promise<Answe
 
 export const runAudit = (p: {
   knowledge: string
+  campaign: Campaign | null
   call: Parameters<typeof auditUserPrompt>[0]
   /** Today's date in the US, YYYY-MM-DD. */
   today: string
@@ -38,7 +40,7 @@ export const runAudit = (p: {
   useClaude: boolean
 }) =>
   run({
-    system: auditSystemPrompt(p.knowledge),
+    system: auditSystemPrompt(p.knowledge, p.campaign),
     user: auditUserPrompt(p.call),
     useClaude: p.useClaude,
     check: (raw) => parseAudit(raw, { transcript: p.call.transcript, today: p.today, mayText: p.mayText, doNotCall: p.doNotCall }),

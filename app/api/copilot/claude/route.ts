@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { canUseClaudeLocal } from "@/lib/copilot/claude-guard"
-import { claudeLiveModel, closeClaude, SIGN_IN_TEXT, warmClaude, type ClaudeStatus } from "@/lib/copilot/claude-local"
-import { loadKnowledge } from "@/lib/copilot/kb"
+import { claudeLive, closeClaude, SIGN_IN_TEXT, warmClaude, type ClaudeStatus } from "@/lib/copilot/claude-local"
 import { liveSystemPrompt } from "@/lib/copilot/live-answer"
+import { forgetCall, liveCallData } from "@/lib/copilot/live-call"
 import type { ClaudePanelStatus } from "@/lib/copilot/types"
 
 // Admin on the local app only. Everyone else gets 404, and the panel ignores it.
@@ -12,7 +12,7 @@ async function allowed(request: Request) {
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  return user && (await canUseClaudeLocal(request, user.id)) ? supabase : null
+  return user && (await canUseClaudeLocal(request, user.id)) ? { supabase, userId: user.id } : null
 }
 
 function describe(s: ClaudeStatus): ClaudePanelStatus {
@@ -30,10 +30,13 @@ function describe(s: ClaudeStatus): ClaudePanelStatus {
 
 /** The dialer opened: check the login and start a process for the first question. */
 export async function POST(request: Request) {
-  const supabase = await allowed(request)
-  if (!supabase) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  const kb = await loadKnowledge(supabase, "")
-  const status = await warmClaude({ system: liveSystemPrompt(kb.text, "lines"), model: claudeLiveModel() })
+  const admin = await allowed(request)
+  if (!admin) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const { leadId } = (await request.json().catch(() => ({}))) as { leadId?: unknown }
+  if (typeof leadId === "string") forgetCall(admin.userId, leadId)
+  const data = typeof leadId === "string" ? await liveCallData(admin.supabase, admin.userId, leadId, null) : null
+  if (!data) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
+  const status = await warmClaude({ system: liveSystemPrompt(data.knowledge, "lines", data.campaign), ...claudeLive() })
   return NextResponse.json(describe(status))
 }
 

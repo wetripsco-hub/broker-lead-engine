@@ -1,5 +1,6 @@
 // The audit of a finished call: its shape, the prompt, and the checks on the AI's answer.
 import { DISPOSITION_MENU, type DispositionKey } from "@/lib/call-dispositions"
+import type { Campaign } from "./campaign"
 import { COPILOT_FACTS } from "./facts"
 import { LlmError } from "./llm"
 import { menuOutcome } from "./outcome"
@@ -120,11 +121,17 @@ const OUTCOME_HELP: Partial<Record<DispositionKey, string>> = {
   no_answer: "no person was reached and no message was left, for example a phone menu",
 }
 
-export function auditSystemPrompt(knowledge: string): string {
-  return `You are an honest sales coach. You review one finished cold call from LoadLinkers to a new US freight broker. The goal of the call was a 15-minute screen-share demo with a set time, or permission to text the trial link.
+export function auditSystemPrompt(knowledge: string, campaign: Campaign | null = null): string {
+  const about = campaign
+    ? "from the campaign below to a business on its lead list, called the broker here whatever they do. The goal of the call is the one in the SCRIPT. Where this text says demo, read that goal; where it says LoadLinkers, read the company in the SCRIPT"
+    : "from LoadLinkers to a new US freight broker. The goal of the call was a 15-minute screen-share demo with a set time, or permission to text the trial link"
+  const source = campaign
+    ? `FACTS (the campaign's own SCRIPT; there is no other source)\n${campaign.name}\n${campaign.script || "(not written yet)"}`
+    : `FACTS\n${COPILOT_FACTS}\n\nKNOWLEDGE BASE\n${knowledge || "(empty)"}`
+  return `You are an honest sales coach. You review one finished cold call ${about}.
 
 RULES
-- Judge only what is in the transcript. Never invent words, facts or a mood. It was written by a machine, so expect wrong words. Names, above all our company name, are often misheard or left out: never call that a mistake.
+- Judge only what is in the transcript. Never invent words, facts or a mood. It was written by a machine, so expect wrong words. Names, above all our company name, are often misheard or left out: never call that a mistake. Words just before "(unclear)" are a guess: do not judge them, quote them or build advice on them.
 - Lines start with "Agent:" (the salesperson) and "Broker:". Older transcripts say "Speaker 0" and "Speaker 1": work out who is who. If the salesperson's lines are missing, use null for everything about them.
 - Be direct and fair. Say what cost the call, not general advice. Do not praise to be polite.
 - Write in short, simple English. The reader is not a native speaker. Call the salesperson "you" and the broker "they" or by name, never "he" or "she".
@@ -162,11 +169,7 @@ checks are true, false or null. At most 3 moments, the most costly first. No mom
 OUTCOMES
 ${DISPOSITION_MENU.map((d) => `${d}: ${OUTCOME_HELP[d] ?? ""}`).join("\n")}
 
-FACTS
-${COPILOT_FACTS}
-
-KNOWLEDGE BASE
-${knowledge || "(empty)"}`
+${source}`
 }
 
 export function auditUserPrompt(c: {

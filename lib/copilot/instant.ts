@@ -39,7 +39,9 @@ const RULES: Rule[] = [
   {
     id: "unclear",
     label: "Can't understand",
-    match: /\b((can't|cant|cannot|can not|couldn't|couldnt|could not|didn't|didnt|did not|don't|dont) (really |quite )?(understand (you|what|that|a word)|hear you|catch that|get what you)|(you're|you are|youre|your phone is|the line is) (breaking up|cutting out|muffled)|hard to (hear|understand)|(speak|talk) (up|slower|louder)|slow down|say that again|what did you (just )?say)/,
+    match: /\b((can't|cant|cannot|can not|couldn't|couldnt|could not|didn't|didnt|did not|don't|dont) (really |quite )?(understand( (you|it|what|that|a word)|$)|hear you|catch that|get what you)|(can't|cant|couldn't|couldnt|could not|didn't quite|did not quite) (really )?get (it|you|that)\b|(you're|you are|youre|your phone is|the line is) (breaking up|cutting out|muffled)|hard to (hear|understand)|(speak|talk) (up|slower|louder)|slow down|say that again|what did you (just )?say)/,
+    // Answered better by the reason for the call.
+    not: /\bcalling (me |us )?(for|about)\b|\bwhy (are|did) you call/,
     say: "Sorry, let me slow down. I'm [me], from LoadLinkers. We make simple software for new brokers.",
     ask: "Can you hear me clearly now?",
     means: { en: "They could not hear or follow you. Slow down.", ur: "Unhein aap ki baat samajh nahi aayi. Aahista bolein." },
@@ -114,6 +116,14 @@ const RULES: Rule[] = [
     means: { en: "They want to know who you are.", ur: "Woh poochh rahe hain ke aap kaun hain." },
   },
   {
+    id: "why",
+    label: "Why calling?",
+    match: /\b(what (are|were|is|r) (you|u|this) (guys )?(even )?calling (me |us |here )?(for|about)|what (is|was) (this|the|your) call (for|about)|(why|what) (are|did) you (guys )?call(ing)?( me| us| here)?$|why (are|did) you (guys )?call(ing)?\b|what('s| is) (the|your) (reason|purpose|point)|what do you want( from (me|us))?$|what('s| is) (this|it) (call )?(all )?about)/,
+    say: "Sorry, I was not clear. We make software for new freight brokers. It makes your rate cons and checks your carriers in one place.",
+    ask: "How do you make your rate cons today, by hand or in a system?",
+    means: { en: "They do not know why you are calling. Say it in one line.", ur: "Unhein pata nahi ke aap ne call kyun ki. Aik line mein batayein." },
+  },
+  {
     id: "not-started",
     label: "Not started yet",
     match: /\b((still|just) (getting|waiting|working on|setting)\b.*(insurance|bond|authority|set ?up|paperwork|license|things|started)|waiting (on|for) (my |our |the )?(insurance|bond|authority|mc)|(haven't|havent|have not|not) (really |even |quite )?(started|moved (a|any|our|my)|(up and )?running|operating|operational|active)( yet)?|not (there|ready) yet|just (starting|getting started|started))/,
@@ -136,9 +146,9 @@ const RULES: Rule[] = [
   {
     id: "what",
     label: "What do you do?",
-    match: /\b((tell|explain to|explain) ?(me|us)? (again )?what (exactly )?(you|you guys|your (company|software|product)|it|this) (exactly |actually )?(do|does|is|guys do|offer|sell)\b|what (exactly )?(do|does|is it) (you|you guys|your (company|software|product)|load ?linkers?) (guys )?(exactly |actually )?(do|offer|sell)\b|what (is|are) (you|this) (selling|calling about|about)|what('s| is) this (call )?about)/,
+    match: /\b((tell|explain to|explain) ?(me|us)? (again )?what (exactly )?(you|you guys|your (company|software|product)|it|this) (exactly |actually )?(do|does|is|guys do|offer|sell)\b|what (exactly )?(do|does|is it) (you|you guys|your (company|software|product)|load ?linkers?) (guys )?(exactly |actually )?(do|offer|sell)\b|what are you selling\b|what('s| is|s)? (a |an |the |this )?(load ?-?(linkers?|lickers?|liquor|lincoln|link)|low ?-?(linkers?|lickers?|liquor))\b)/,
     say: "We make simple software for new freight brokers. You make rate cons in one click, and it checks carriers for you.",
-    ask: "Have you moved your first load yet?",
+    ask: "How do you make your rate cons today, by hand or in a system?",
     means: { en: "They want to know what LoadLinkers does.", ur: "Woh poochh rahe hain ke LoadLinkers kya karta hai." },
   },
   {
@@ -161,6 +171,19 @@ function fill(line: ReadyLine, v: LiveVars): ReadyLine {
 
 export function instantLines(v: LiveVars): ReadyLine[] {
   return RULES.map((r) => fill({ id: r.id, label: r.label, say: r.say, ask: r.ask, means: r.means }, v))
+}
+
+/**
+ * One ready answer by its id or button text, for a campaign of another brand. Its own words come
+ * from that campaign's script; the LoadLinkers name is replaced in what is left.
+ */
+export function answerFor(idOrLabel: string, v: LiveVars, brand: string): ReadyLine | null {
+  const want = normal(idOrLabel)
+  const r = RULES.find((x) => normal(x.id) === want || normal(x.label) === want)
+  if (!r) return null
+  const own = (s: string) => s.replace(/LoadLinkers/g, brand)
+  const say = r.id === "unclear" ? "Sorry, let me slow down. I'm [me], from LoadLinkers." : r.say
+  return fill({ id: r.id, label: r.label, say: own(say), ask: r.ask, means: { en: own(r.means.en), ur: own(r.means.ur) } }, v)
 }
 
 /** `weSaid`: our own words just before, for replies that mean nothing without the question. */

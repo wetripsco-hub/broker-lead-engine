@@ -13,6 +13,8 @@ import { parseLive } from "../lib/copilot/live-format"
 import { beingRead, emptyLive, liveReducer, wasRead, type LiveLine } from "../lib/copilot/live-lines"
 import { checkRateLimit } from "../lib/copilot/server"
 import { auditSystemPrompt, cleanAudit, hasSalesSide, missedChecks, parseAudit, parseCoaching } from "../lib/copilot/audit"
+import { brandOf, campaignLines } from "../lib/copilot/campaign"
+import { remember } from "../lib/copilot/remember"
 import { outcomeFromAi, startingOutcome } from "../lib/copilot/outcome"
 import { DISPOSITION_MENU } from "../lib/call-dispositions"
 
@@ -134,7 +136,7 @@ async function main() {
   check("guard: Vercel refused", !(await canUseClaudeLocal(req("localhost:3000"), "u", admin)))
   delete process.env.VERCEL
   for (const r of ["live", "audit", "coach", "claude"]) {
-    check(`guard: checked on the server in /api/copilot/${r}`, /canUseClaudeLocal\(request, user\.id\)/.test(read(`app/api/copilot/${r}/route.ts`)))
+    check(`guard: checked on the server in /api/copilot/${r}`, /canUseClaudeLocal\(request, (user\.id|userId)/.test(read(`app/api/copilot/${r}/route.ts`)))
   }
 
   const env = claudeEnv({ Path: "p", USERPROFILE: "h", ANTHROPIC_API_KEY: "x", ANTHROPIC_AUTH_TOKEN: "x", ANTHROPIC_BASE_URL: "x", CLAUDECODE: "1", SUPABASE_SERVICE_ROLE_KEY: "x", SMTP_PASS: "x", CRON_SECRET: "x" })
@@ -152,7 +154,10 @@ async function main() {
   const agentButton = button.slice(button.indexOf("function AgentCallButton"))
   check("copilot: on by default for the admin, off for agents", /setCopilotOn\] = useState\(true\)/.test(button.slice(0, button.indexOf("function AgentCallButton"))) && /setCopilotOn\] = useState\(false\)/.test(agentButton))
   const liveRoute = read("app/api/copilot/live/route.ts")
-  check("live route: refused for everyone but the admin, before reading anything", liveRoute.indexOf("isAdminInDb(createAdminClient(), user.id)") > 0 && liveRoute.indexOf("isAdminInDb(createAdminClient(), user.id)") < liveRoute.indexOf("request.json()"))
+  check("live route: refused for everyone but the admin, before reading anything", liveRoute.indexOf("if (!isAdmin) return") > liveRoute.indexOf("isAdminInDb(createAdminClient(), userId)") && liveRoute.indexOf("isAdminInDb(createAdminClient(), userId)") > 0 && liveRoute.indexOf("if (!isAdmin) return") < liveRoute.indexOf("request.json()"))
+  check("live route: nothing is remembered and the login is asked over the network, except on the admin's computer", /local\s+\? \(await supabase\.auth\.getClaims\(\)\)/.test(liveRoute) && /local \? KEEP_MS : 0/.test(liveRoute) && /local \? null : said/.test(liveRoute))
+  const mw = read("middleware.ts")
+  check("middleware: only the live route on the admin's computer skips the usual checks", /pathname === "\/api\/copilot\/live" && isLocalApp\(request\.headers\)\) return/.test(mw) && (mw.match(/NextResponse\.next\(\)/g) ?? []).length === 1)
   check("rate limit: agents' limit is unchanged", checkRateLimit("t1") && !checkRateLimit("t1"))
 
   // ── Instant answers ──
@@ -180,7 +185,7 @@ async function main() {
 
   const vars = { contact: "Sam", me: "Alex", phone: null, authorityActive: true }
   const ready = [...instantLines(vars), ...scriptLines(vars)]
-  check("ready lines: 14 answers and 5 steps, names filled", ready.length === 19 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. You don't know me\. I saw your broker authority just went active\.$/.test(ready[14].say) && ready[14].ask === "Is now a bad time?")
+  check("ready lines: 15 answers and 5 steps, names filled", ready.length === 20 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. You don't know me\. I saw your broker authority just went active\.$/.test(ready[15].say) && ready[15].ask === "Is now a bad time?")
   check("ready lines: right name, and invoices never promised", !ready.some((l) => /freightlink|invoice/i.test(l.say + l.ask)))
   check("ready lines: opener does not claim an active authority when it is not", !/went active/.test(scriptLines({ ...vars, authorityActive: false })[0].say))
   check("ready lines: missing names stay visible or are left out, never blank", /I'm \[your name\],/.test(instantLines({ ...vars, me: null })[1].say) && /^Hi, this is Alex/.test(scriptLines({ ...vars, contact: null })[0].say))
@@ -199,9 +204,13 @@ async function main() {
   check("stream: '-' means no question; bold and quotes removed", parseLive('**SAY:** "Sorry to bother you."\nASK: -\nMEANS: x').ask === "" && parseLive('**SAY:** "Sorry to bother you."\nASK: -').say === "Sorry to bother you.")
 
   // ── The two questions the first real test call had no line for ──
-  const what = ["Please tell me what you do.", "Okay. Go on. Tell me what you do.", "What do you guys do?", "So what is it you do?", "What does your company do?", "What is this about?"]
+  const what = ["Please tell me what you do.", "Okay. Go on. Tell me what you do.", "What do you guys do?", "So what is it you do?", "What does your company do?"]
   for (const w of what) check(`instant: "${w}" -> what`, matchInstant(w) === "what", matchInstant(w) ?? "none")
   for (const w of ["I'm looking for my first load.", "We didn't book any loads.", "No loads yet."]) check(`instant: "${w}" -> first-load`, matchInstant(w) === "first-load", matchInstant(w) ?? "none")
+  for (const w of ["What is LoadLinkers?", "What is low liquor?", "What's load linker?", "What are you selling?"]) check(`instant: "${w}" -> what`, matchInstant(w) === "what", matchInstant(w) ?? "none")
+  for (const w of ["But what are you calling for? I mean, I couldn't get it.", "Why are you calling me?", "What is this about?", "What do you want?"]) check(`instant: "${w}" -> why`, matchInstant(w) === "why", matchInstant(w) ?? "none")
+  for (const w of ["I couldn't get it.", "Sorry, I don't understand.", "I couldn't get you."]) check(`instant: "${w}" -> unclear`, matchInstant(w) === "unclear", matchInstant(w) ?? "none")
+  for (const w of ["We didn't get it yet.", "What do you want to know?", "I was calling to check"]) check(`instant: "${w}" -> no match`, matchInstant(w) === null, matchInstant(w) ?? "none")
   const askedLoad = "Have you moved your first load yet?"
   check("instant: 'looking for it' and 'no, I didn't' count only after our load question", ["I'm looking for it.", "No, I didn't."].every((w) => matchInstant(w, askedLoad) === "first-load" && matchInstant(w) === null && matchInstant(w, "Are you on a TMS today?") === null))
   check("instant: asking us for loads still gets the loads answer", matchInstant("I'm looking for loads", askedLoad) === "loads")
@@ -213,12 +222,14 @@ async function main() {
   check("transcript: an end signal without text closes the sentence", talkOrder[0].closed && !talkOrder[2].closed)
   const cutOff = toTurns(build([["agent", "I will set you up", "final"], ["agent", "on Monday at two"]]))
   check("transcript: the last words of a call are kept", cutOff.length === 1 && cutOff[0].text === "I will set you up on Monday at two")
+  const guessed = toTurns(build([["broker", "Sure.", "end"], ["broker", "I was calling to"]]), true)
+  check("transcript: words that never became final are marked for the audit", guessed.map((x) => x.text).join("|") === "Sure.|I was calling to (unclear)" && /"\(unclear\)" are a guess/.test(auditSystemPrompt("")))
   check("transcript: silence adds nothing", build([["broker", "", "end"], ["broker", ""]]).length === 0)
   check("transcript: ids never repeat", new Set(talkOrder.map((b) => b.id)).size === talkOrder.length)
   check("heard: only what is new, whatever the commas do", newWords("", "How much is it?") === "How much is it?" && newWords("how much is it", "How much is it?") === "" && newWords("Go on.", "Go on. How much?") === "How much?")
   check("heard: a corrected word is not a new sentence, a rewritten one is", newWords("I am looking for it", "I'm looking for it") === "" && newWords("Tell me", "How much does it cost per month?") !== "")
   const hook = read("components/copilot/use-transcription.ts")
-  check("transcript: agents keep the old way", /precise = false/.test(hook) && !/precise/.test(read("components/copilot/copilot-panel.tsx")) && /precise: true/.test(read("components/copilot/live-panel.tsx")) && /precise \? PRECISE_URL : LISTEN_URL/.test(hook) && /if \(precise\) return[^\n]+\n    if \(!text\) return/.test(hook))
+  check("transcript: agents keep the old way", /precise = false/.test(hook) && !/precise/.test(read("components/copilot/copilot-panel.tsx")) && /precise: true/.test(read("components/copilot/live-panel.tsx")) && /precise \? preciseUrl\(brandRef\.current\) : LISTEN_URL/.test(hook) && /if \(precise\) return[^\n]+\n    if \(!text\) return/.test(hook))
 
   // ── What is on screen ──
   const L = (label: string, source: LiveLine["source"], shownAt: number, seconds: number | null = 1, say = `${label} words to read aloud on this call now`): LiveLine => ({ label, source, shownAt, seconds, say, ask: "", means: "" })
@@ -292,6 +303,27 @@ async function main() {
   const user = (urdu: boolean) => liveUserPrompt({ lead, agentName: "Alex" }, [{ speaker: "broker", text: "How much?" }], urdu)
   check("prompt: Urdu changes only MEANS", user(true).replace(/Write MEANS.*/, "") === user(false).replace(/Write MEANS.*/, "") && /MEANS in simple Roman Urdu/.test(user(true)))
   check("prompt: facts are in, and win over the knowledge base", /\$189/.test(liveSystemPrompt("kb", "lines")) && /the FACTS win/.test(liveSystemPrompt("kb", "lines")))
+
+  // ── A campaign of another brand: only its own script ──
+  const other = { name: "Example Brnad", script: "## Company\nExample Brand\n\n## Opener\nHi [Name], this is [First Name] with Example Brand.\nAsk: Is now a bad time?\n\n## Who is this?\nThis is [First Name] with Example Brand.\n\n## Our offer\nWe send you jobs.\nAsk: Do you want one?\n\n## Facts\nSecret facts for the AI." }
+  const c = campaignLines(other, vars)
+  const all = JSON.stringify(c)
+  check("campaign: its headings become steps and answers, with names filled", c.steps.map((s) => s.label).join() === "Opener,Our offer" && c.steps[0].say === "Hi Sam, this is Alex with Example Brand." && c.steps[0].ask === "Is now a bad time?" && c.instants.map((l) => l.id).join() === "remove,unclear,busy,email,who", c.instants.map((l) => l.id).join())
+  check("campaign: no LoadLinkers words, no freight, no raw facts", !/loadlinkers|freight|rate con|\$69|Secret facts/i.test(all) && brandOf(other) === "Example Brand")
+  check("campaign: an unknown contact leaves no gap", campaignLines(other, { ...vars, contact: null }).steps[0].say.startsWith("Hi, this is Alex"))
+  const none = campaignLines({ name: "Example", script: "" }, vars)
+  check("campaign: without a script it says so instead of using LoadLinkers", none.steps.length === 1 && /no call script/.test(none.steps[0].say) && !/loadlinkers/i.test(JSON.stringify(none)))
+  const cp = liveSystemPrompt("LoadLinkers manual", "lines", other) + auditSystemPrompt("LoadLinkers manual", other)
+  check("campaign prompt: its script, not our facts, prices or manual", /Secret facts/.test(cp) && !/\$69|\$189|LoadLinkers manual|screen-share demo/.test(cp))
+
+  // ── Remembering between sentences ──
+  let loads = 0
+  const load = (v: unknown) => async () => (loads++, v)
+  await remember("t:a", 1000, load("x")), await remember("t:a", 1000, load("x"))
+  const kept = loads
+  await remember("t:b", 1000, load(false)), await remember("t:b", 1000, load(false))
+  await remember("t:c", 0, load("x")), await remember("t:c", 0, load("x"))
+  check("remember: a yes is kept, a no or 0 ms never", kept === 1 && loads === 5, `${kept}, ${loads}`)
 
   clearInterval(keepAlive)
   console.log(failed ? `\n${failed} FAILED` : "\nAll passed")

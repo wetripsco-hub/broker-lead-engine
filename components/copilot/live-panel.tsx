@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { ArrowUp, TriangleAlert, Undo2 } from "lucide-react"
 import { agentNames } from "@/lib/call-script/fill"
 import { contactFirstNameOrNull } from "@/lib/voice-agents/names"
+import { brandOf, campaignLines, type Campaign } from "@/lib/copilot/campaign"
 import { instantLines, matchInstant, scriptLines, type LiveVars, type ReadyLine } from "@/lib/copilot/instant"
 import type { LiveEvent } from "@/lib/copilot/live-answer"
 import { beingRead, emptyLive, liveReducer, type LiveLine } from "@/lib/copilot/live-lines"
@@ -25,6 +26,8 @@ interface LivePanelProps {
   contactName: string | null
   agentName: string | null
   callbackPhone: string | null
+  /** Another brand's script ("" = not written yet); null = LoadLinkers. */
+  campaignScript: string | null
   getSources: () => MediaSources
   /** Latest full transcript ("Broker: …\nAgent: …"), for saving after the call. */
   onTranscript: (text: string) => void
@@ -39,6 +42,8 @@ const JOIN_MS = 250
  * 3 seconds late; while someone is talking, new words arrive about once a second.
  */
 const NO_ENDPOINT_MS = 1200
+/** A finished question needs less waiting. */
+const QUESTION_MS = 700
 const URDU_KEY = "copilot-means-urdu"
 const FILLER = /^((uh|um|hm+|mm+|mhm|huh|yeah|yep|yes|okay|ok|right|sure|hello|hi|hey)[\s,.!?-]*)+$/i
 
@@ -57,9 +62,9 @@ const ready = (l: ReadyLine, source: "instant" | "script", now: number): LiveLin
 
 /** The admin's call screen: one line to read aloud, with the next answer waiting underneath. */
 export function LivePanel(props: LivePanelProps) {
-  const { leadId, callId, callLive, callEnded, digitKeysFree, contactName, agentName, callbackPhone, getSources, onTranscript } = props
+  const { leadId, callId, callLive, callEnded, digitKeysFree, contactName, agentName, callbackPhone, campaignScript, getSources, onTranscript } = props
   const [on, setOn] = useState(props.initialOn)
-  const [ctx, setCtx] = useState<CopilotContext | null>(null)
+  const [ctx, setCtx] = useState<(CopilotContext & { campaign: Campaign | null }) | null>(null)
   const [claude, setClaude] = useState<ClaudePanelStatus | null>(null)
   const [live, dispatch] = useReducer(liveReducer, emptyLive)
   const [ai, setAi] = useState<Ai>({ kind: "idle" })
@@ -95,7 +100,7 @@ export function LivePanel(props: LivePanelProps) {
   useEffect(() => {
     if (!on || !callLive) return
     let cancelled = false
-    fetch("/api/copilot/claude", { method: "POST" })
+    fetch("/api/copilot/claude", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId }) })
       .then((r) => (r.ok ? r.json() : null))
       .then((s: ClaudePanelStatus | null) => !cancelled && setClaude(s))
       .catch(() => {})
@@ -103,7 +108,7 @@ export function LivePanel(props: LivePanelProps) {
       cancelled = true
       fetch("/api/copilot/claude", { method: "DELETE", keepalive: true }).catch(() => {})
     }
-  }, [on, callLive])
+  }, [on, callLive, leadId])
 
   // ── Ready-made lines ──
   const mcStatus = ctx?.lead.mcStatus ?? null
@@ -116,8 +121,15 @@ export function LivePanel(props: LivePanelProps) {
     }),
     [contactName, agentName, callbackPhone, mcStatus],
   )
-  const instants = useMemo(() => instantLines(vars), [vars])
-  const steps = useMemo(() => scriptLines(vars), [vars])
+  // The page already knows the script, so a LoadLinkers line never shows on another brand's lead.
+  const campaign = useMemo(
+    () => ctx?.campaign ?? (!ctx && campaignScript !== null ? { name: "", script: campaignScript } : null),
+    [ctx, campaignScript],
+  )
+  const { instants, steps } = useMemo(
+    () => (campaign ? campaignLines(campaign, vars) : { instants: instantLines(vars), steps: scriptLines(vars) }),
+    [campaign, vars],
+  )
   // Until something else is chosen, the opener is the line on screen.
   const main = live.main ?? ready(steps[0], "script", 0)
 
@@ -193,6 +205,7 @@ export function LivePanel(props: LivePanelProps) {
     onBrokerActivity: noop,
     onBrokerUtterance: noop,
     precise: true,
+    brand: campaign && brandOf(campaign),
   })
   getTurnsRef.current = getTurns
   agentSaidRef.current = bubbles
@@ -209,7 +222,7 @@ export function LivePanel(props: LivePanelProps) {
   instantsRef.current = instants
 
   const heard = useCallback(
-    (id: number, text: string, stoppedAt: number) => {
+    (id: number, text: string, stoppedAt: number, waited: boolean) => {
       const last = heardRef.current
       const said = newWords(last.id === id ? last.text : "", text)
       if (!said) return
@@ -229,7 +242,7 @@ export function LivePanel(props: LivePanelProps) {
       dispatch({ type: "broker", now, instant: line ? ready(line, "instant", now) : null })
       // They only said hello: the opener is the right line.
       if (filler && turn === 1) return
-      timerRef.current = setTimeout(() => askAi(turn, stoppedAt), JOIN_MS)
+      timerRef.current = setTimeout(() => askAi(turn, stoppedAt), waited ? 0 : JOIN_MS)
     },
     [askAi, stopAsking],
   )
@@ -247,9 +260,9 @@ export function LivePanel(props: LivePanelProps) {
   }, [lastId, lastWords])
   useEffect(() => {
     if (!lastId || !on || !callLive) return
-    const tell = () => heard(lastId, lastTextRef.current, stoppedAtRef.current)
-    if (lastClosed) return tell()
-    const t = setTimeout(tell, NO_ENDPOINT_MS)
+    const tell = (waited: boolean) => heard(lastId, lastTextRef.current, stoppedAtRef.current, waited)
+    if (lastClosed) return tell(false)
+    const t = setTimeout(() => tell(true), lastTextRef.current.endsWith("?") ? QUESTION_MS : NO_ENDPOINT_MS)
     return () => clearTimeout(t)
   }, [lastId, lastWords, lastClosed, on, callLive, heard])
 
@@ -264,7 +277,7 @@ export function LivePanel(props: LivePanelProps) {
   // Hand the transcript up so it can be saved when the call ends.
   useEffect(() => {
     onTranscript(
-      toTurns(bubbles)
+      toTurns(bubbles, true)
         .map((t) => `${t.speaker === "broker" ? "Broker" : "Agent"}: ${t.text}`)
         .join("\n"),
     )
