@@ -6,6 +6,8 @@ import { failureText, generateJson, LlmError } from "../lib/copilot/llm"
 import { canUseClaudeLocal } from "../lib/copilot/claude-guard"
 import { claudeEnv, errorFor, parseClaudeJson, statusFrom } from "../lib/copilot/claude-local"
 import { instantLines, matchInstant, scriptLines } from "../lib/copilot/instant"
+import { addResult, newWords, toTurns, type Bubble } from "../lib/copilot/transcript"
+import type { Speaker } from "../lib/copilot/types"
 import { liveSystemPrompt, liveUserPrompt } from "../lib/copilot/live-answer"
 import { parseLive } from "../lib/copilot/live-format"
 import { beingRead, emptyLive, liveReducer, wasRead, type LiveLine } from "../lib/copilot/live-lines"
@@ -178,7 +180,7 @@ async function main() {
 
   const vars = { contact: "Sam", me: "Alex", phone: null, authorityActive: true }
   const ready = [...instantLines(vars), ...scriptLines(vars)]
-  check("ready lines: 12 answers and 5 steps, names filled", ready.length === 17 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. You don't know me\. I saw your broker authority just went active\.$/.test(ready[12].say) && ready[12].ask === "Is now a bad time?")
+  check("ready lines: 14 answers and 5 steps, names filled", ready.length === 19 && !ready.some((l) => /\[me\]/.test(l.say)) && /^Hi Sam, this is Alex with LoadLinkers, on a recorded line\. You don't know me\. I saw your broker authority just went active\.$/.test(ready[14].say) && ready[14].ask === "Is now a bad time?")
   check("ready lines: right name, and invoices never promised", !ready.some((l) => /freightlink|invoice/i.test(l.say + l.ask)))
   check("ready lines: opener does not claim an active authority when it is not", !/went active/.test(scriptLines({ ...vars, authorityActive: false })[0].say))
   check("ready lines: missing names stay visible or are left out, never blank", /I'm \[your name\],/.test(instantLines({ ...vars, me: null })[1].say) && /^Hi, this is Alex/.test(scriptLines({ ...vars, contact: null })[0].say))
@@ -195,6 +197,28 @@ async function main() {
   }
   check("stream: cut at every character, a label never leaks into a line", clean)
   check("stream: '-' means no question; bold and quotes removed", parseLive('**SAY:** "Sorry to bother you."\nASK: -\nMEANS: x').ask === "" && parseLive('**SAY:** "Sorry to bother you."\nASK: -').say === "Sorry to bother you.")
+
+  // ── The two questions the first real test call had no line for ──
+  const what = ["Please tell me what you do.", "Okay. Go on. Tell me what you do.", "What do you guys do?", "So what is it you do?", "What does your company do?", "What is this about?"]
+  for (const w of what) check(`instant: "${w}" -> what`, matchInstant(w) === "what", matchInstant(w) ?? "none")
+  for (const w of ["I'm looking for my first load.", "We didn't book any loads.", "No loads yet."]) check(`instant: "${w}" -> first-load`, matchInstant(w) === "first-load", matchInstant(w) ?? "none")
+  const askedLoad = "Have you moved your first load yet?"
+  check("instant: 'looking for it' and 'no, I didn't' count only after our load question", ["I'm looking for it.", "No, I didn't."].every((w) => matchInstant(w, askedLoad) === "first-load" && matchInstant(w) === null && matchInstant(w, "Are you on a TMS today?") === null))
+  check("instant: asking us for loads still gets the loads answer", matchInstant("I'm looking for loads", askedLoad) === "loads")
+
+  // ── Transcript of the admin's screen ──
+  const build = (steps: Array<[Speaker, string, ("final" | "end")?]>) => steps.reduce<Bubble[]>((b, [who, text, how]) => addResult(b, who, text, !!how, how === "end"), [])
+  const talkOrder = build([["broker", "Go on.", "final"], ["broker", "Tell me what you do."], ["broker", "Tell me what you do.", "final"], ["broker", "", "end"], ["agent", "We make software.", "final"], ["broker", "How much is it?", "final"], ["agent", "It starts at $69.", "end"], ["broker", "Okay", "end"]])
+  check("transcript: turns stay in the order they were spoken", toTurns(talkOrder).map((x) => `${x.speaker[0]}:${x.text}`).join("|") === "b:Go on. Tell me what you do.|a:We make software.|b:How much is it?|a:It starts at $69.|b:Okay", JSON.stringify(toTurns(talkOrder)))
+  check("transcript: an end signal without text closes the sentence", talkOrder[0].closed && !talkOrder[2].closed)
+  const cutOff = toTurns(build([["agent", "I will set you up", "final"], ["agent", "on Monday at two"]]))
+  check("transcript: the last words of a call are kept", cutOff.length === 1 && cutOff[0].text === "I will set you up on Monday at two")
+  check("transcript: silence adds nothing", build([["broker", "", "end"], ["broker", ""]]).length === 0)
+  check("transcript: ids never repeat", new Set(talkOrder.map((b) => b.id)).size === talkOrder.length)
+  check("heard: only what is new, whatever the commas do", newWords("", "How much is it?") === "How much is it?" && newWords("how much is it", "How much is it?") === "" && newWords("Go on.", "Go on. How much?") === "How much?")
+  check("heard: a corrected word is not a new sentence, a rewritten one is", newWords("I am looking for it", "I'm looking for it") === "" && newWords("Tell me", "How much does it cost per month?") !== "")
+  const hook = read("components/copilot/use-transcription.ts")
+  check("transcript: agents keep the old way", /precise = false/.test(hook) && !/precise/.test(read("components/copilot/copilot-panel.tsx")) && /precise: true/.test(read("components/copilot/live-panel.tsx")) && /precise \? PRECISE_URL : LISTEN_URL/.test(hook) && /if \(precise\) return[^\n]+\n    if \(!text\) return/.test(hook))
 
   // ── What is on screen ──
   const L = (label: string, source: LiveLine["source"], shownAt: number, seconds: number | null = 1, say = `${label} words to read aloud on this call now`): LiveLine => ({ label, source, shownAt, seconds, say, ask: "", means: "" })

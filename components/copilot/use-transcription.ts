@@ -1,18 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { addResult, toTurns, type Bubble } from "@/lib/copilot/transcript"
 import type { Speaker, Turn } from "@/lib/copilot/types"
 
-export interface Bubble {
-  id: number
-  speaker: Speaker
-  /** Finalised text. */
-  text: string
-  /** Not-yet-final words, shown lighter. */
-  interim: string
-  /** True once Deepgram reported an endpoint (speech_final) for this utterance. */
-  closed: boolean
-}
+export type { Bubble }
 
 export type TranscriptionStatus = "off" | "connecting" | "live" | "reconnecting" | "unavailable"
 
@@ -28,11 +20,14 @@ interface Options {
   getSources: () => MediaSources
   onBrokerActivity: () => void
   onBrokerUtterance: () => void
+  /** The admin's screen: turns in the order they were spoken, and our company name recognised. */
+  precise?: boolean
 }
 
 // nova-3, en-US, interim results, smart formatting, 800 ms endpointing.
 const LISTEN_URL =
   "wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&interim_results=true&smart_format=true&endpointing=800"
+const PRECISE_URL = `${LISTEN_URL}&keyterm=LoadLinkers&keyterm=FMCSA`
 // Reconnects after a failed/closed connection: 1 s, 2 s, 4 s, then give up.
 const MAX_RETRIES = 3
 
@@ -52,7 +47,7 @@ interface Channel {
  * `enabled` is false. Browsers get a short-lived token from our server — the
  * real Deepgram key never reaches the client.
  */
-export function useTranscription({ enabled, getSources, onBrokerActivity, onBrokerUtterance }: Options) {
+export function useTranscription({ enabled, getSources, onBrokerActivity, onBrokerUtterance, precise = false }: Options) {
   const [bubbles, setBubbles] = useState<Bubble[]>([])
   const [status, setStatus] = useState<TranscriptionStatus>("off")
   // Why the last connection failed, e.g. "closed (code 1006)". Never contains the token.
@@ -72,6 +67,7 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
   }, [])
 
   const applyResult = useCallback((speaker: Speaker, text: string, isFinal: boolean, speechFinal: boolean) => {
+    if (precise) return setBubbles((prev) => addResult(prev, speaker, text, isFinal, speechFinal))
     if (!text) return
     if (speaker === "broker") cbRef.current.onBrokerActivity()
     setBubbles((prev) => {
@@ -94,7 +90,7 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
       return next
     })
     if (speaker === "broker" && isFinal && speechFinal) cbRef.current.onBrokerUtterance()
-  }, [])
+  }, [precise])
 
   const connect = useCallback(
     async (ch: Channel) => {
@@ -119,7 +115,7 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
         // temporary token goes in the Sec-WebSocket-Protocol header as
         // ["bearer", <jwt>]. (Verified against Deepgram: ?access_token= and
         // ["token", <jwt>] never open the socket.)
-        const ws = new WebSocket(LISTEN_URL, ["bearer", token])
+        const ws = new WebSocket(precise ? PRECISE_URL : LISTEN_URL, ["bearer", token])
         ch.ws = ws
 
         ws.onopen = () => {
@@ -159,7 +155,7 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [applyResult, recomputeStatus],
+    [applyResult, recomputeStatus, precise],
   )
 
   function scheduleRetry(ch: Channel) {
@@ -221,9 +217,11 @@ export function useTranscription({ enabled, getSources, onBrokerActivity, onBrok
   }, [enabled, connect, teardown])
 
   const turnsRef = useRef<Turn[]>([])
-  turnsRef.current = bubbles
-    .filter((b) => b.text.trim())
-    .map((b) => ({ speaker: b.speaker, text: b.text.trim() }))
+  turnsRef.current = precise
+    ? toTurns(bubbles)
+    : bubbles
+        .filter((b) => b.text.trim())
+        .map((b) => ({ speaker: b.speaker, text: b.text.trim() }))
 
   return { bubbles, status, detail, getTurns: () => turnsRef.current }
 }

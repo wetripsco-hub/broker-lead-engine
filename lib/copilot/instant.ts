@@ -23,6 +23,8 @@ export interface ReadyLine {
 interface Rule extends ReadyLine {
   match: RegExp
   not?: RegExp
+  /** Short replies that only fit right after a certain question of ours. */
+  reply?: { match: RegExp; after: RegExp }
 }
 
 const RULES: Rule[] = [
@@ -120,6 +122,26 @@ const RULES: Rule[] = [
     means: { en: "They have not started moving loads yet.", ur: "Unhon ne abhi loads chalana shuru nahi kiya." },
   },
   {
+    id: "first-load",
+    label: "No load yet",
+    match: /\b((looking|searching|hunting|waiting) for (my |our |a |the )(very )?(first )?load\b|(still|just) looking for (my |our |a |the )?first|(didn't|didnt|did not|haven't|havent|have not) (move|moved|book|booked|haul|hauled|run|done|do|had) (a |any |one |my |our |the )*(first )?loads?\b|no loads? (yet|so far))/,
+    reply: {
+      match: /\b((looking|searching) for (it|one|that)\b|(no|not),? (i |we )?(didn't|didnt|did not|haven't|havent|have not)\b|^(no,? )?not yet)/,
+      after: /\b(moved?|booked?|hauled?|had) (your |a |any |the )*(first )?loads?\b/i,
+    },
+    say: "That's fine. This is the right time to set things up, before your first load.",
+    ask: "When you get it, how will you make the rate con and check the carrier?",
+    means: { en: "They have not moved a load yet. Do not offer them loads.", ur: "Unhon ne abhi pehla load nahi chalaya. Load dene ka wada na karein." },
+  },
+  {
+    id: "what",
+    label: "What do you do?",
+    match: /\b((tell|explain to|explain) ?(me|us)? (again )?what (exactly )?(you|you guys|your (company|software|product)|it|this) (exactly |actually )?(do|does|is|guys do|offer|sell)\b|what (exactly )?(do|does|is it) (you|you guys|your (company|software|product)|load ?linkers?) (guys )?(exactly |actually )?(do|offer|sell)\b|what (is|are) (you|this) (selling|calling about|about)|what('s| is) this (call )?about)/,
+    say: "We make simple software for new freight brokers. You make rate cons in one click, and it checks carriers for you.",
+    ask: "Have you moved your first load yet?",
+    means: { en: "They want to know what LoadLinkers does.", ur: "Woh poochh rahe hain ke LoadLinkers kya karta hai." },
+  },
+  {
     id: "interested",
     label: "Interested",
     match: /\b(tell me (more|about it)|how (does|do|would|will) (it|this|that|you) work|what (does|do) (it|this|you) do\b|(sounds|that's|thats) (good|great|interesting)|(i'm|im|i am|we're|might be|would be|be|yeah|yes) interested|show me|sign me up|i('d| would) (like|love) to (see|try|know))/,
@@ -141,11 +163,13 @@ export function instantLines(v: LiveVars): ReadyLine[] {
   return RULES.map((r) => fill({ id: r.id, label: r.label, say: r.say, ask: r.ask, means: r.means }, v))
 }
 
-export function matchInstant(brokerSaid: string): string | null {
+/** `weSaid`: our own words just before, for replies that mean nothing without the question. */
+export function matchInstant(brokerSaid: string, weSaid = ""): string | null {
   const text = normal(brokerSaid)
   const plain = text.replace(/\?/g, "").replace(/\s+/g, " ").trim()
   for (const r of RULES) {
     if (r.match.test(plain) && !(r.not && r.not.test(text))) return r.id
+    if (r.reply && r.reply.match.test(plain) && r.reply.after.test(weSaid)) return r.id
   }
   return null
 }

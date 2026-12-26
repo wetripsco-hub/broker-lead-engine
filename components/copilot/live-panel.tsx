@@ -10,6 +10,7 @@ import { beingRead, emptyLive, liveReducer, type LiveLine } from "@/lib/copilot/
 import { RECORDING_REMINDER, type ClaudePanelStatus, type CopilotContext } from "@/lib/copilot/types"
 import { Notice, StatusLine } from "./copilot-panel"
 import { CopilotSwitch } from "./copilot-switch"
+import { newWords, spokenWords, toTurns } from "@/lib/copilot/transcript"
 import { useTranscription, type MediaSources } from "./use-transcription"
 
 interface LivePanelProps {
@@ -33,7 +34,10 @@ interface LivePanelProps {
 
 /** A sentence can arrive in two pieces; this short wait joins them before asking the AI. */
 const JOIN_MS = 250
-/** On a noisy line the end-of-sentence signal may never come. */
+/**
+ * No new words for this long = they have stopped. Deepgram's own end-of-sentence signal can come
+ * 3 seconds late; while someone is talking, new words arrive about once a second.
+ */
 const NO_ENDPOINT_MS = 1200
 const URDU_KEY = "copilot-means-urdu"
 const FILLER = /^((uh|um|hm+|mm+|mhm|huh|yeah|yep|yes|okay|ok|right|sure|hello|hi|hey)[\s,.!?-]*)+$/i
@@ -188,6 +192,7 @@ export function LivePanel(props: LivePanelProps) {
     getSources,
     onBrokerActivity: noop,
     onBrokerUtterance: noop,
+    precise: true,
   })
   getTurnsRef.current = getTurns
   agentSaidRef.current = bubbles
@@ -197,24 +202,24 @@ export function LivePanel(props: LivePanelProps) {
     .join(" ")
 
   // ── The broker finished a sentence ──
-  const heardRef = useRef({ id: 0, length: 0 })
+  const heardRef = useRef({ id: 0, text: "" })
   const mainRef = useRef(main)
   mainRef.current = main
   const instantsRef = useRef(instants)
   instantsRef.current = instants
 
   const heard = useCallback(
-    (id: number, text: string) => {
+    (id: number, text: string, stoppedAt: number) => {
       const last = heardRef.current
-      const said = (last.id === id ? text.slice(last.length) : text).trim()
-      heardRef.current = { id, length: text.length }
+      const said = newWords(last.id === id ? last.text : "", text)
       if (!said) return
+      heardRef.current = { id, text }
       const now = Date.now()
       const filler = FILLER.test(said)
       // "Uh-huh" while a line is being read is not a new question.
       if (filler && turnRef.current > 0 && beingRead(mainRef.current, now, agentSaidRef.current)) return
 
-      const match = matchInstant(said)
+      const match = matchInstant(said, agentSaidRef.current)
       const line = instantsRef.current.find((l) => l.id === match)
       if (turnRef.current === 0) dispatch({ type: "pick", line: { ...mainRef.current, shownAt: now } })
       const turn = ++turnRef.current
@@ -224,23 +229,29 @@ export function LivePanel(props: LivePanelProps) {
       dispatch({ type: "broker", now, instant: line ? ready(line, "instant", now) : null })
       // They only said hello: the opener is the right line.
       if (filler && turn === 1) return
-      timerRef.current = setTimeout(() => askAi(turn, now), JOIN_MS)
+      timerRef.current = setTimeout(() => askAi(turn, stoppedAt), JOIN_MS)
     },
     [askAi, stopAsking],
   )
 
-  const lastBroker = bubbles.findLast((b) => b.speaker === "broker" && b.text.trim())
+  const lastBroker = bubbles.findLast((b) => b.speaker === "broker" && (b.text || b.interim))
   const lastId = lastBroker?.id ?? 0
-  const lastText = lastBroker?.text ?? ""
   const lastClosed = lastBroker?.closed ?? false
-  const speaking = !!lastBroker?.interim
+  const lastTextRef = useRef("")
+  lastTextRef.current = lastBroker ? `${lastBroker.text} ${lastBroker.interim}`.trim() : ""
+  // Only new words restart the wait, not a changed comma.
+  const lastWords = spokenWords(lastTextRef.current).join(" ")
+  const stoppedAtRef = useRef(0)
+  useEffect(() => {
+    stoppedAtRef.current = Date.now()
+  }, [lastId, lastWords])
   useEffect(() => {
     if (!lastId || !on || !callLive) return
-    if (lastClosed) return heard(lastId, lastText)
-    if (speaking) return
-    const t = setTimeout(() => heard(lastId, lastText), NO_ENDPOINT_MS)
+    const tell = () => heard(lastId, lastTextRef.current, stoppedAtRef.current)
+    if (lastClosed) return tell()
+    const t = setTimeout(tell, NO_ENDPOINT_MS)
     return () => clearTimeout(t)
-  }, [lastId, lastText, lastClosed, speaking, on, callLive, heard])
+  }, [lastId, lastWords, lastClosed, on, callLive, heard])
 
   useEffect(() => {
     if (!on || !callLive) {
@@ -253,9 +264,8 @@ export function LivePanel(props: LivePanelProps) {
   // Hand the transcript up so it can be saved when the call ends.
   useEffect(() => {
     onTranscript(
-      bubbles
-        .filter((b) => b.text.trim())
-        .map((b) => `${b.speaker === "broker" ? "Broker" : "Agent"}: ${b.text.trim()}`)
+      toTurns(bubbles)
+        .map((t) => `${t.speaker === "broker" ? "Broker" : "Agent"}: ${t.text}`)
         .join("\n"),
     )
   }, [bubbles, onTranscript])
