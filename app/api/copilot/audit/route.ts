@@ -83,16 +83,17 @@ export async function POST(request: Request) {
     })
 
     // Saved here, so it is kept even if the browser has moved on to the next call.
-    const { error } = await events().update({ ai_audit: value.audit }).eq("id", eventId)
+    const { data: savedRows, error } = await events().update({ ai_audit: value.audit }).eq("id", eventId).select("id")
     // Agents see ai_summary on their leads, so only the admin's own calls get one.
     if (!call.ai_summary && call.agents?.user_id === user.id) {
       await events().update({ ai_summary: value.summary }).eq("id", eventId)
     }
-    const saveError = !error
-      ? null
-      : /ai_audit/.test(error.message)
-        ? "Not saved: the database does not have the audit column yet."
-        : "The audit could not be saved."
+    // The database reports no error when access rules stop the update: it just changes no row.
+    const saveError = /ai_audit/.test(error?.message ?? "")
+      ? "Not saved: the database does not have the audit column yet."
+      : error || !savedRows?.length
+        ? "The audit could not be saved."
+        : null
     return NextResponse.json({ ...value, provider, note, saveError })
   } catch (err) {
     return NextResponse.json({ error: "Audit unavailable", reason: failureText(err) }, { status: 502 })

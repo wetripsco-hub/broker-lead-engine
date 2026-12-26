@@ -256,6 +256,7 @@ async function main() {
     const gate = src.indexOf("isAdminInDb(createAdminClient(), user.id)))")
     check(`${r} route: refused for everyone but the admin, before any call is read`, gate > 0 && gate < src.indexOf("outreach_events"))
   }
+  check("audit route: an update that changes no row is reported as not saved", /error \|\| !savedRows\?\.length/.test(read("app/api/copilot/audit/route.ts")))
   check("audit route: never touches the outcome", !/disposition|stage/.test(read("app/api/copilot/audit/route.ts")))
   check("migration: adds one column and nothing else", (read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "").match(/;/g) ?? []).length === 2 && !/drop|update |delete|policy/i.test(read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "")))
 
