@@ -1,7 +1,40 @@
 // Provider-agnostic JSON generation. LLM_PROVIDER = gemini (default) | anthropic.
+import { reliableGeminiJson } from "./gemini"
+
+export type LlmFailure =
+  | "quota"
+  | "timeout"
+  | "overloaded"
+  | "cut_off"
+  | "empty"
+  | "blocked"
+  | "bad_answer"
+  | "bad_key"
+  | "not_configured"
+  | "network"
+  | "failed"
+
+const FAILURE_TEXT: Record<LlmFailure, string> = {
+  quota: "the AI's request limit is used up. Try again in a minute; if it keeps failing, the daily limit is reached.",
+  timeout: "the AI took too long to answer.",
+  overloaded: "the AI service is overloaded right now.",
+  cut_off: "the AI's answer was cut off.",
+  empty: "the AI sent an empty answer.",
+  blocked: "the AI service refused this text.",
+  bad_answer: "the AI's answer could not be read.",
+  bad_key: "the AI key was rejected. Check it in the settings.",
+  not_configured: "the AI key is not set up.",
+  network: "the AI service could not be reached.",
+  failed: "the AI request failed.",
+}
+
+/** Short reason that is safe to show on screen (no provider message, no transcript). */
+export function failureText(err: unknown): string {
+  return FAILURE_TEXT[err instanceof LlmError ? err.reason : "failed"]
+}
 
 export class LlmError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public reason: LlmFailure = "failed") {
     super(message)
   }
   get rateLimited() {
@@ -52,10 +85,15 @@ export interface LlmRequest {
   /** Per-request part (lead context + conversation). */
   user: string
   maxTokens?: number
+  /** Admin copilot: time limit, fallback models and a reason on failure (see gemini.ts). */
+  reliable?: boolean
+  /** Total time for all attempts. Only used with `reliable`. */
+  timeoutMs?: number
 }
 
 export async function generateJson<T>(req: LlmRequest): Promise<T> {
-  return llmProvider() === "anthropic" ? anthropicJson<T>(req) : geminiJson<T>(req)
+  if (llmProvider() === "anthropic") return anthropicJson<T>(req)
+  return req.reliable ? reliableGeminiJson<T>(req) : geminiJson<T>(req)
 }
 
 async function geminiJson<T>(req: LlmRequest): Promise<T> {

@@ -174,6 +174,7 @@ function AdminCallButton({ leadId, agentId, brokerPhone, brokerName, brokerState
           brokerPhone={e164}
           brokerName={brokerName}
           copilotOn={copilotOn}
+          adminCopilot
           contactName={contactName}
           agentName={agentName}
           callbackPhone={callbackPhone}

@@ -44,6 +44,8 @@ interface DialerModalProps {
   brokerName: string | null
   /** Copilot preference chosen on the lead page before dialing. */
   copilotOn?: boolean
+  /** Admin's own calls: show why an AI summary is missing. Agents' screen is unchanged. */
+  adminCopilot?: boolean
   /** For the call script panel: the lead's contact name, the caller's name, the admin-set callback number. */
   contactName?: string | null
   agentName?: string | null
@@ -136,6 +138,7 @@ export function DialerModal({
   brokerPhone,
   brokerName,
   copilotOn = false,
+  adminCopilot = false,
   contactName = null,
   agentName = null,
   callbackPhone = null,
@@ -169,6 +172,7 @@ export function DialerModal({
   const transcriptRef = useRef("")
   const [wrapUp, setWrapUp] = useState<CallWrapUp | null>(null)
   const [wrapUpLoading, setWrapUpLoading] = useState(false)
+  const [wrapUpError, setWrapUpError] = useState<string | null>(null)
   const [followUpDate, setFollowUpDate] = useState("")
   const handleTranscript = useCallback((t: string) => { transcriptRef.current = t }, [])
   const getSources = useCallback(() => {
@@ -217,7 +221,12 @@ export function DialerModal({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leadId, transcript }),
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (r.ok) return r.json()
+        const { reason } = (await r.json().catch(() => ({}))) as { reason?: string }
+        if (!cancelled) setWrapUpError(reason ?? "the AI request failed.")
+        return null
+      })
       .then((w: CallWrapUp | null) => {
         if (cancelled || !w) return
         setWrapUp(w)
@@ -225,7 +234,7 @@ export function DialerModal({
         setNotes((n) => n || w.summary)
         setFollowUpDate(w.follow_up_date ?? "")
       })
-      .catch(() => {})
+      .catch(() => !cancelled && setWrapUpError("the app's server could not be reached."))
       .finally(() => !cancelled && setWrapUpLoading(false))
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -626,6 +635,12 @@ export function DialerModal({
                 <p className="font-medium text-muted-foreground">AI summary — review before saving</p>
                 <p className="mt-1">{wrapUpLoading ? "Summarising…" : wrapUp?.summary}</p>
               </div>
+            )}
+
+            {adminCopilot && wrapUpError && (
+              <p role="status" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                No AI summary: {wrapUpError} You can still save the call.
+              </p>
             )}
 
             {/* Disposition select */}

@@ -29,8 +29,8 @@ const RETRY_MS = 2000
 type SuggestState =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "busy" }
-  | { kind: "unavailable" }
+  | { kind: "busy"; reason?: string }
+  | { kind: "unavailable"; reason?: string }
 
 export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getSources, onTranscript }: CopilotPanelProps) {
   const [ctx, setCtx] = useState<CopilotContext | null>(null)
@@ -79,13 +79,18 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ leadId, callId, turns }),
         })
+        // `reason` is only sent to the admin.
+        const reason = res.ok ? undefined : ((await res.json().catch(() => null)) as { reason?: string } | null)?.reason
         if (res.status === 429) {
-          setSState({ kind: "busy" })
+          setSState({ kind: "busy", reason })
           inFlightRef.current = false
           if (!isRetry) setTimeout(() => requestSuggestion(true), RETRY_MS)
           return
         }
-        if (!res.ok) throw new Error("suggest failed")
+        if (!res.ok) {
+          setSState({ kind: "unavailable", reason })
+          return
+        }
         setSuggestion((await res.json()) as Suggestion)
         setStale(false)
         setSState({ kind: "idle" })
@@ -206,8 +211,10 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
                 </>
               )}
             </div>
-            {sState.kind === "busy" && <Notice>Suggestions busy</Notice>}
-            {sState.kind === "unavailable" && <Notice tone="error">Copilot unavailable</Notice>}
+            {sState.kind === "busy" && <Notice>{sState.reason ? `No suggestion: ${sState.reason}` : "Suggestions busy"}</Notice>}
+            {sState.kind === "unavailable" && (
+              <Notice tone="error">{sState.reason ? `No suggestion: ${sState.reason}` : "Copilot unavailable"}</Notice>
+            )}
 
             {/* Subtitles */}
             <div className="flex min-h-0 flex-1 flex-col">

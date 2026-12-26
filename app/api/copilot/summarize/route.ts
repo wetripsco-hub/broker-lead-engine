@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
-import { generateJson, LlmError } from "@/lib/copilot/llm"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { isAdminInDb } from "@/lib/voice-agents/admin-check"
+import { failureText, generateJson, LlmError } from "@/lib/copilot/llm"
 import { getCopilotContext } from "@/lib/copilot/server"
 import type { CallWrapUp } from "@/lib/copilot/types"
 
@@ -40,12 +42,20 @@ export async function POST(request: Request) {
   const ctx = await getCopilotContext(supabase, user.id, body.leadId)
   if (!ctx) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
 
+  // The improved AI path and visible failure reasons are for the admin only.
+  const isAdmin = await isAdminInDb(createAdminClient(), user.id)
+
   try {
     const raw = await generateJson<Partial<CallWrapUp>>({
       system: SYSTEM,
       user: `TODAY: ${new Date().toISOString().slice(0, 10)}\nLEAD: ${ctx.lead.companyName}\n\nTRANSCRIPT:\n${transcript}`,
       maxTokens: 500,
+      reliable: isAdmin,
+      timeoutMs: 40_000,
     })
+    if (isAdmin && !(typeof raw.summary === "string" && raw.summary.trim())) {
+      throw new LlmError("Malformed summary", 502, "bad_answer")
+    }
     const wrap: CallWrapUp = {
       summary: typeof raw.summary === "string" ? raw.summary.trim().slice(0, 600) : "",
       disposition: DISPOSITIONS.includes(raw.disposition as CallWrapUp["disposition"])
@@ -59,6 +69,6 @@ export async function POST(request: Request) {
     return NextResponse.json(wrap)
   } catch (err) {
     const status = err instanceof LlmError && err.rateLimited ? 429 : 502
-    return NextResponse.json({ error: "Summary unavailable" }, { status })
+    return NextResponse.json({ error: "Summary unavailable", reason: isAdmin ? failureText(err) : undefined }, { status })
   }
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
-import { generateJson, LlmError } from "@/lib/copilot/llm"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { isAdminInDb } from "@/lib/voice-agents/admin-check"
+import { failureText, generateJson, LlmError } from "@/lib/copilot/llm"
 import { loadKnowledge } from "@/lib/copilot/kb"
 import { checkRateLimit, getCopilotContext } from "@/lib/copilot/server"
 import { NOT_IN_MANUAL_REPLY, type Suggestion, type Turn } from "@/lib/copilot/types"
@@ -56,6 +58,9 @@ export async function POST(request: Request) {
   const ctx = await getCopilotContext(supabase, user.id, body.leadId)
   if (!ctx) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
 
+  // The improved AI path and visible failure reasons are for the admin only.
+  const isAdmin = await isAdminInDb(createAdminClient(), user.id)
+
   // Same 429 shape as a provider rate limit, so the panel treats both as "busy".
   if (!checkRateLimit(`${user.id}:${body.callId ?? body.leadId}`)) {
     return NextResponse.json({ busy: true }, { status: 429 })
@@ -78,10 +83,12 @@ export async function POST(request: Request) {
     const raw = await generateJson<Partial<Suggestion>>({
       system: systemPrompt(kb.text, kb.empty),
       user: user_,
+      reliable: isAdmin,
+      timeoutMs: 12_000,
     })
 
     const replies = (Array.isArray(raw.replies) ? raw.replies : []).map((r) => clean(r)).filter(Boolean).slice(0, 3)
-    if (replies.length === 0) throw new LlmError("Malformed suggestion", 502)
+    if (replies.length === 0) throw new LlmError("Malformed suggestion", 502, "bad_answer")
     const notInManual = raw.not_in_manual === true
     if (notInManual && replies[0] !== NOT_IN_MANUAL_REPLY) replies.unshift(NOT_IN_MANUAL_REPLY)
 
@@ -94,9 +101,10 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(suggestion)
   } catch (err) {
+    const reason = isAdmin ? failureText(err) : undefined
     if (err instanceof LlmError && err.rateLimited) {
-      return NextResponse.json({ busy: true }, { status: 429 })
+      return NextResponse.json({ busy: true, reason }, { status: 429 })
     }
-    return NextResponse.json({ error: "Copilot unavailable" }, { status: 502 })
+    return NextResponse.json({ error: "Copilot unavailable", reason }, { status: 502 })
   }
 }
