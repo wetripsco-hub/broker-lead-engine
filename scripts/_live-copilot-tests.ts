@@ -3,6 +3,8 @@
 import { readFileSync } from "fs"
 import { pickModels, readGeminiJson, thinkingConfig } from "../lib/copilot/gemini"
 import { failureText, generateJson, LlmError } from "../lib/copilot/llm"
+import { canUseClaudeLocal } from "../lib/copilot/claude-guard"
+import { claudeEnv, errorFor, parseClaudeJson, statusFrom } from "../lib/copilot/claude-local"
 
 export {}
 let failed = 0
@@ -101,11 +103,41 @@ async function main() {
   check("reason text: never the raw error", failureText(new Error("secret detail")) === "the AI request failed.")
   for (const r of ["suggest", "summarize"]) {
     const src = read(`app/api/copilot/${r}/route.ts`)
-    check(`${r}: new AI path and reason only for the admin in the database`, /isAdminInDb\(createAdminClient\(\), user\.id\)/.test(src) && /reliable: isAdmin/.test(src) && /isAdmin \? failureText\(err\) : undefined/.test(src))
+    check(`${r}: new AI path and reason only for the admin in the database`, /isAdminInDb\(createAdminClient\(\), user\.id\)/.test(src) && /reliable: isAdmin/.test(src) && /isAdmin && \(await canUseClaudeLocal/.test(src) && /isAdmin \? failureText\(err\) : undefined/.test(src))
   }
   const button = read("components/leads/call-button.tsx")
   check("dialer: only the admin's call button turns the reason on", button.split("adminCopilot").length === 2 && button.indexOf("adminCopilot") < button.indexOf("function AgentCallButton"))
   check("dialer: reason is behind adminCopilot", /\{adminCopilot && wrapUpError &&/.test(read("components/leads/dialer-modal.tsx")))
+
+  // ── Claude on this computer: who may use it ──
+  const req = (host: string, extra: Record<string, string> = {}) => new Request("http://x/", { headers: { host, ...extra } })
+  const admin = async () => true
+  const agent = async () => false
+  delete process.env.VERCEL
+  delete process.env.COPILOT_CLAUDE_LOCAL
+  check("guard: refused without the flag", !(await canUseClaudeLocal(req("localhost:3000"), "u", admin)))
+  process.env.COPILOT_CLAUDE_LOCAL = "1"
+  check("guard: admin on localhost or 127.0.0.1", (await canUseClaudeLocal(req("localhost:3000"), "u", admin)) && (await canUseClaudeLocal(req("127.0.0.1"), "u", admin)))
+  check("guard: agent refused", !(await canUseClaudeLocal(req("localhost:3000"), "u", agent)))
+  for (const h of ["sell.loadlinkers.co", "192.168.1.5:3000", "localhost.evil.com", "localhost:3000.evil.com"]) {
+    check(`guard: host ${h} refused`, !(await canUseClaudeLocal(req(h), "u", admin)))
+  }
+  check("guard: tunnel in front of localhost refused", !(await canUseClaudeLocal(req("localhost:3000", { "x-forwarded-host": "abc.ngrok.app" }), "u", admin)))
+  process.env.VERCEL = "1"
+  check("guard: Vercel refused", !(await canUseClaudeLocal(req("localhost:3000"), "u", admin)))
+  delete process.env.VERCEL
+  for (const r of ["suggest", "summarize", "claude"]) {
+    check(`guard: checked on the server in /api/copilot/${r}`, /canUseClaudeLocal\(request, user\.id\)/.test(read(`app/api/copilot/${r}/route.ts`)))
+  }
+
+  const env = claudeEnv({ Path: "p", USERPROFILE: "h", ANTHROPIC_API_KEY: "x", ANTHROPIC_AUTH_TOKEN: "x", ANTHROPIC_BASE_URL: "x", CLAUDECODE: "1", SUPABASE_SERVICE_ROLE_KEY: "x", SMTP_PASS: "x", CRON_SECRET: "x" })
+  check("env: system variables stay, keys and secrets do not", Object.keys(env).join() === "Path,USERPROFILE")
+  check("login: subscription accepted", statusFrom({ subscriptionType: "max", tokenSource: "claude.ai", apiProvider: "firstParty" }).state === "signed_in")
+  check("login: signed out", statusFrom({ tokenSource: "none", apiProvider: "firstParty" }).state === "signed_out")
+  check("login: API key and other providers refused", statusFrom({ apiKeySource: "/login managed key", subscriptionType: "max" }).state === "api_key" && statusFrom({ apiProvider: "bedrock" }).state === "api_key")
+  check("claude errors: signed out and plan limit", errorFor("authentication_failed").reason === "signed_out" && errorFor("rate_limit").reason === "claude_limit")
+  check("claude answer: JSON inside a code block", parseClaudeJson<{ a: number }>("```json\n{\"a\":1}\n```").a === 1)
+  check("claude: the SDK is only loaded with a dynamic import", !/^import (?!type).*claude-agent-sdk/m.test(read("lib/copilot/claude-local.ts")))
 
   clearInterval(keepAlive)
   console.log(failed ? `\n${failed} FAILED` : "\nAll passed")

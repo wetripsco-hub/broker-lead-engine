@@ -12,6 +12,10 @@ export type LlmFailure =
   | "bad_key"
   | "not_configured"
   | "network"
+  | "signed_out"
+  | "api_key_refused"
+  | "claude_limit"
+  | "stopped"
   | "failed"
 
 const FAILURE_TEXT: Record<LlmFailure, string> = {
@@ -25,6 +29,10 @@ const FAILURE_TEXT: Record<LlmFailure, string> = {
   bad_key: "the AI key was rejected. Check it in the settings.",
   not_configured: "the AI key is not set up.",
   network: "the AI service could not be reached.",
+  signed_out: "Claude is not signed in. Open a terminal, run `claude`, sign in, then try again.",
+  api_key_refused: "Claude is signed in with an API key, not your subscription, so it was not used.",
+  claude_limit: "your Claude plan's usage limit is reached.",
+  stopped: "a newer question replaced this one.",
   failed: "the AI request failed.",
 }
 

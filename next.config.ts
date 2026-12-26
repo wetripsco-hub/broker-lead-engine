@@ -71,7 +71,13 @@ const nextConfig: NextConfig = {
   // unzipper conditionally requires @aws-sdk/client-s3 for its S3 source
   // (unused here — we only unzip local buffers). Keep it external so the
   // bundler doesn't try to statically resolve that optional dependency.
-  serverExternalPackages: ["unzipper"],
+  // The Claude Agent SDK starts its own program, so it must not be bundled either.
+  serverExternalPackages: ["unzipper", "@anthropic-ai/claude-agent-sdk"],
+  // Its program is about 300 MB and is only used by the admin on a local computer
+  // (lib/copilot/claude-guard.ts), so it never goes into a deployed function.
+  outputFileTracingExcludes: {
+    "/*": ["node_modules/@anthropic-ai/**/*"],
+  },
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },

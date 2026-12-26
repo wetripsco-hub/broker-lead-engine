@@ -6,6 +6,7 @@ import { useTranscription, type MediaSources } from "./use-transcription"
 import { CopilotSwitch } from "./copilot-switch"
 import {
   RECORDING_REMINDER,
+  type ClaudePanelStatus,
   type CopilotContext,
   type Suggestion,
 } from "@/lib/copilot/types"
@@ -20,6 +21,8 @@ interface CopilotPanelProps {
   getSources: () => MediaSources
   /** Latest full transcript ("Broker: …\nAgent: …"), for saving after the call. */
   onTranscript: (text: string) => void
+  /** Admin's own calls: may use Claude on this computer (the server decides). */
+  adminCopilot?: boolean
 }
 
 const SILENCE_MS = 1000
@@ -32,7 +35,7 @@ type SuggestState =
   | { kind: "busy"; reason?: string }
   | { kind: "unavailable"; reason?: string }
 
-export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getSources, onTranscript }: CopilotPanelProps) {
+export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getSources, onTranscript, adminCopilot = false }: CopilotPanelProps) {
   const [ctx, setCtx] = useState<CopilotContext | null>(null)
   const [on, setOn] = useState(initialOn) // off unless the agent turned it on
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
@@ -50,6 +53,21 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
       cancelled = true
     }
   }, [leadId])
+
+  // ── Claude on this computer (admin only): start it when the dialer opens, stop it with the call ──
+  const [claude, setClaude] = useState<ClaudePanelStatus | null>(null)
+  useEffect(() => {
+    if (!adminCopilot || !on || !callLive) return
+    let cancelled = false
+    fetch("/api/copilot/claude", { method: "POST" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s: ClaudePanelStatus | null) => !cancelled && setClaude(s))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      fetch("/api/copilot/claude", { method: "DELETE", keepalive: true }).catch(() => {})
+    }
+  }, [adminCopilot, on, callLive])
 
   // ── Suggestions ──
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -184,6 +202,7 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
         ) : (
           <>
             <StatusLine status={status} detail={detail} callLive={callLive} />
+            {claude && (claude.signedIn ? <p className="text-xs text-muted-foreground">{claude.text}</p> : <Notice tone="error">{claude.text}</Notice>)}
 
             {/* Suggestions */}
             <div
@@ -211,6 +230,7 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
                 </>
               )}
             </div>
+            {suggestion?.claude_note && <Notice>Answered by Gemini: {suggestion.claude_note}</Notice>}
             {sState.kind === "busy" && <Notice>{sState.reason ? `No suggestion: ${sState.reason}` : "Suggestions busy"}</Notice>}
             {sState.kind === "unavailable" && (
               <Notice tone="error">{sState.reason ? `No suggestion: ${sState.reason}` : "Copilot unavailable"}</Notice>
@@ -255,7 +275,7 @@ export function CopilotPanel({ leadId, initialOn = false, callId, callLive, getS
             </div>
             <p className="text-[11px] leading-snug text-muted-foreground">
               Call audio is sent to Deepgram for transcription, and the transcript to{" "}
-              {ctx?.llmProvider === "anthropic" ? "Anthropic" : "Google Gemini"} for suggestions.
+              {claude?.signedIn ? "Anthropic (Claude), or Google Gemini if Claude can't answer," : ctx?.llmProvider === "anthropic" ? "Anthropic" : "Google Gemini"} for suggestions.
             </p>
           </>
         )}

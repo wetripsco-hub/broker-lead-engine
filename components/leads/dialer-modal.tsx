@@ -731,6 +731,7 @@ export function DialerModal({
         callLive={phase === "dialing" || phase === "active"}
         getSources={getSources}
         onTranscript={handleTranscript}
+        adminCopilot={adminCopilot}
       />
       {askSupport && (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
