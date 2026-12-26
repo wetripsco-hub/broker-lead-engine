@@ -13,6 +13,9 @@ export const SIGN_IN_TEXT = "Open a terminal, run `claude`, sign in, then try ag
 
 export const claudeLiveModel = () => process.env.CLAUDE_LIVE_MODEL || "claude-sonnet-5-6"
 
+/** The audit after a call may take longer, so it uses a stronger model than the live line. */
+export const claudeAuditModel = () => process.env.CLAUDE_AUDIT_MODEL || "claude-opus-5-6"
+
 export type ClaudeStatus =
   | { state: "signed_in"; plan: string | null }
   | { state: "signed_out" }
@@ -306,13 +309,14 @@ export function parseClaudeJson<T>(text: string): T {
   }
 }
 
-/** Claude first; if it can't answer, Gemini does, and `note` says why. */
+/** Claude first; if it can't answer or `check` refuses the answer, Gemini does, and `error` says why. */
 export async function claudeJson<T>(
   p: Omit<ClaudeAsk, "onText">,
+  check: (raw: unknown) => T,
   fallback: () => Promise<T>,
 ): Promise<{ value: T; provider: "claude" | "gemini"; error: LlmError | null }> {
   try {
-    return { value: parseClaudeJson<T>((await askClaude(p)).text), provider: "claude", error: null }
+    return { value: check(parseClaudeJson((await askClaude(p)).text)), provider: "claude", error: null }
   } catch (err) {
     const error = err instanceof LlmError ? err : errorFor(undefined)
     if (error.reason === "stopped") throw error // replaced by a newer question, or the call ended

@@ -226,6 +226,7 @@ export interface Database {
           received_at: string | null
           send_error: string | null
           ai_summary: string | null
+          ai_audit?: Json | null
           follow_up_date: string | null
           provider: string | null
           provider_call_id: string | null

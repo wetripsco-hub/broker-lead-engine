@@ -8,6 +8,9 @@ import { isAdminInDb } from "@/lib/voice-agents/admin-check"
 import { Badge } from "@/components/ui/badge"
 import { CallRecordingPlayer } from "@/components/calls/call-recording-player"
 import { CallRating } from "@/components/calls/call-rating"
+import { CallAudit } from "@/components/calls/call-audit"
+import { CoachCard } from "@/components/calls/coach-card"
+import { cleanAudit, type CallAudit as Audit } from "@/lib/copilot/audit"
 import { buildScores, type AgentScore } from "@/lib/calls/rating"
 import { fetchAll } from "@/lib/supabase/fetch-all"
 import { formatPhoneDisplay } from "@/lib/phone"
@@ -89,16 +92,23 @@ export default async function CallsPage({
 
   // Admin's private star ratings (empty if the table is not there yet): for this page's calls, and for the score board.
   const pageIds = calls.map((c) => c.id)
-  const [{ data: pageRatingsRaw }, allRatingsRaw, callAgentRows] = await Promise.all([
+  // Audits are read on their own, so the page still works before the ai_audit column exists.
+  const [{ data: pageRatingsRaw }, allRatingsRaw, callAgentRows, { data: auditRows }, { data: me }] = await Promise.all([
     pageIds.length
       ? (supabase.from("call_ratings") as any).select("event_id, rating, note").in("event_id", pageIds)
       : Promise.resolve({ data: [] }),
     fetchAll<any>(() => (supabase.from("call_ratings") as any).select("event_id, rating, outreach_events ( agent_id )").order("event_id")).catch(() => []),
     fetchAll<any>(() => (supabase.from("outreach_events") as any).select("id, agent_id").eq("channel", "call").order("id")).catch(() => []),
+    pageIds.length ? (supabase.from("outreach_events") as any).select("id, ai_audit").in("id", pageIds) : Promise.resolve({ data: [] }),
+    (supabase.from("agents") as any).select("id").eq("user_id", user.id).maybeSingle(),
   ])
   const ratingByCall = new Map<string, RatingInfo>(
     ((pageRatingsRaw ?? []) as Array<{ event_id: string; rating: number; note: string | null }>).map((r) => [r.event_id, { rating: r.rating, note: r.note }]),
   )
+  const auditByCall = new Map<string, Audit | null>(
+    ((auditRows ?? []) as Array<{ id: string; ai_audit: unknown }>).map((r) => [r.id, cleanAudit(r.ai_audit)]),
+  )
+  const myAgentId = (me as { id: string } | null)?.id ?? null
   const callCounts: Record<string, number> = {}
   for (const r of callAgentRows as Array<{ agent_id: string | null }>) if (r.agent_id) callCounts[r.agent_id] = (callCounts[r.agent_id] ?? 0) + 1
   const scores = buildScores(
@@ -120,6 +130,8 @@ export default async function CallsPage({
         </p>
       </div>
 
+      <CoachCard />
+
       <AgentScoreBoard scores={scores} />
 
       <CallFiltersBar filters={filters} agents={agents} />
@@ -131,7 +143,7 @@ export default async function CallsPage({
       ) : (
         <ul className="rounded-lg border bg-card shadow-sm divide-y overflow-hidden">
           {calls.map((call) => (
-            <CallItem key={call.id} call={call} rating={ratingByCall.get(call.id) ?? null} />
+            <CallItem key={call.id} call={call} rating={ratingByCall.get(call.id) ?? null} audit={auditByCall.get(call.id) ?? null} mine={call.agent_id === myAgentId} />
           ))}
         </ul>
       )}
@@ -197,7 +209,7 @@ function AgentScoreBoard({ scores }: { scores: AgentScore[] }) {
   )
 }
 
-function CallItem({ call, rating }: { call: CallRow; rating: RatingInfo | null }) {
+function CallItem({ call, rating, audit, mine }: { call: CallRow; rating: RatingInfo | null; audit: Audit | null; mine: boolean }) {
   const broker = call.leads?.brokers ?? null
   const tz = resolveTimezone(broker?.state, broker?.phone ?? call.direct_number)
 
@@ -250,6 +262,8 @@ function CallItem({ call, rating }: { call: CallRow; rating: RatingInfo | null }
       )}
 
       <CallRating eventId={call.id} initialRating={rating?.rating ?? null} initialNote={rating?.note ?? null} />
+
+      {(call.transcript?.trim() || audit) && <CallAudit eventId={call.id} initial={audit} caller={mine ? "You" : (call.agents?.name ?? "Agent")} />}
 
       {call.ai_summary && <p className="text-xs text-muted-foreground">{call.ai_summary}</p>}
       {call.transcript && (

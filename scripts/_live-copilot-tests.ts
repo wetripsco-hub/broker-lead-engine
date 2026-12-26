@@ -10,6 +10,9 @@ import { liveSystemPrompt, liveUserPrompt } from "../lib/copilot/live-answer"
 import { parseLive } from "../lib/copilot/live-format"
 import { beingRead, emptyLive, liveReducer, wasRead, type LiveLine } from "../lib/copilot/live-lines"
 import { checkRateLimit } from "../lib/copilot/server"
+import { auditSystemPrompt, cleanAudit, hasSalesSide, missedChecks, parseAudit, parseCoaching } from "../lib/copilot/audit"
+import { outcomeFromAi, startingOutcome } from "../lib/copilot/outcome"
+import { DISPOSITION_MENU } from "../lib/call-dispositions"
 
 export {}
 let failed = 0
@@ -106,13 +109,10 @@ async function main() {
   console.info = realInfo
 
   check("reason text: never the raw error", failureText(new Error("secret detail")) === "the AI request failed.")
-  {
-    const src = read("app/api/copilot/summarize/route.ts")
-    check(`summarize: new AI path and reason only for the admin in the database`, /isAdminInDb\(createAdminClient\(\), user\.id\)/.test(src) && /reliable: isAdmin/.test(src) && /isAdmin && \(await canUseClaudeLocal/.test(src) && /isAdmin \? failureText\(err\) : undefined/.test(src))
-  }
+  const oldSummary = read("app/api/copilot/summarize/route.ts")
+  check("agents: the summary route has no admin or Claude path", !/claude|isAdmin/i.test(oldSummary))
   const button = read("components/leads/call-button.tsx")
   check("dialer: only the admin's call button turns the reason on", button.split("adminCopilot").length === 2 && button.indexOf("adminCopilot") < button.indexOf("function AgentCallButton"))
-  check("dialer: reason is behind adminCopilot", /\{adminCopilot && wrapUpError &&/.test(read("components/leads/dialer-modal.tsx")))
 
   // ── Claude on this computer: who may use it ──
   const req = (host: string, extra: Record<string, string> = {}) => new Request("http://x/", { headers: { host, ...extra } })
@@ -131,7 +131,7 @@ async function main() {
   process.env.VERCEL = "1"
   check("guard: Vercel refused", !(await canUseClaudeLocal(req("localhost:3000"), "u", admin)))
   delete process.env.VERCEL
-  for (const r of ["live", "summarize", "claude"]) {
+  for (const r of ["live", "audit", "coach", "claude"]) {
     check(`guard: checked on the server in /api/copilot/${r}`, /canUseClaudeLocal\(request, user\.id\)/.test(read(`app/api/copilot/${r}/route.ts`)))
   }
 
@@ -216,6 +216,48 @@ async function main() {
   const heard = liveReducer(liveReducer(full, { type: "broker", now: 72_500, instant: null }), { type: "answer", turn: 3, now: 73_000, line: L("Newer", "claude", 73_000), agentSaid: "claude words to read aloud on this call now" })
   check("screen: once the transcript shows it was read, the next answer goes up", heard.main?.label === "Newer")
   check("reading: time and transcript", beingRead(L("a", "claude", 0), 2000, "") && !beingRead(L("a", "claude", 0), 60_000, "") && !wasRead(L("a", "claude", 0), "hello there"))
+
+  // ── Outcomes after the call ──
+  const SIDE_EFFECTS = ["demo_booked", "trial_link_sent", "marketplace_link_sent", "do_not_call"] as const
+  check("outcome: an answered call starts empty, an unanswered one with No answer", startingOutcome(true, true) === "" && startingOutcome(false, true) === "no_answer")
+  check("outcome: side-effect outcomes are never preselected, only hinted", SIDE_EFFECTS.every((k) => outcomeFromAi(k).select === "" && !!outcomeFromAi(k).hint))
+  check("outcome: every other outcome in the menu may be preselected", DISPOSITION_MENU.filter((k) => !SIDE_EFFECTS.some((s) => s === k)).every((k) => outcomeFromAi(k).select === k))
+  check("outcome: an invalid AI answer chooses nothing", [null, undefined, "", "maybe", "answered_interested", 3, {}].every((v) => outcomeFromAi(v).select === "" && outcomeFromAi(v).hint === null))
+  check("outcome: the AI never overwrites a choice, and Save waits for one", /setDisposition\(\(d\) => d \|\| ai\.select\)/.test(dialer) && /disabled=\{isPending \|\| phase === "saving" \|\| !disposition\}/.test(dialer) && /Choose what happened/.test(dialer))
+  check("dialer: agents keep the old summary, the admin gets the audit", /if \(adminCopilot\) \{[\s\S]{0,160}auditCall\(\)\s+return\s+\}[\s\S]{0,200}api\/copilot\/summarize/.test(dialer))
+
+  // ── Audit ──
+  const talk = "Agent: Hi Sam, this is Alex with LoadLinkers.\nBroker: How much is it?\nAgent: It is 69 dollars.\nBroker: Sure, you can text me the link."
+  const rawAudit = (over: object = {}) => ({
+    kind: "conversation", score: 6, headline: "h", summary: "s", suggested_outcome: "callback", next_action: "Call on Monday", follow_up_text: "Hi Sam", text_permission_quote: "you can text me the link", follow_up_date: "2026-12-30",
+    checks: { recorded_line: false, clear_opener: true, asked_question: false, let_them_talk: true, asked_for_demo_with_time: false },
+    moments: [{ broker: "How much is it?", me: "It is 69 dollars.", better: "It starts at $69 a month.", why: "w" }], ...over,
+  })
+  const audit = (over: object = {}, ctx: object = {}) => parseAudit(rawAudit(over), { transcript: talk, today: "2026-12-26", mayText: false, doNotCall: false, ...ctx })
+  const good = audit()
+  check("audit: a full answer is kept", good.audit.score === 6 && good.audit.moments.length === 1 && good.audit.suggested_outcome === "callback" && good.followUpDate === "2026-12-30" && good.audit.follow_up_text === "Hi Sam")
+  for (const kind of ["voicemail", "phone_menu"]) {
+    const v = audit({ kind }).audit
+    check(`audit: ${kind} gets no score, checks or moments`, v.score === null && v.moments.length === 0 && Object.values(v.checks).every((c) => c === null))
+  }
+  check("audit: score stays between 0 and 10, moments at most 3", audit({ score: 40 }).audit.score === 10 && audit({ score: -2 }).audit.score === 0 && audit({ moments: Array(5).fill(rawAudit().moments[0]) }).audit.moments.length === 3)
+  check("audit: a quote the broker never said is removed", audit({ moments: [{ broker: "I already paid somebody else for trucks", me: "-", better: "x", why: "" }] }).audit.moments.length === 0)
+  check("audit: no text message without permission in the broker's words", audit({ text_permission_quote: "" }).audit.follow_up_text === "" && audit({ text_permission_quote: "please send texts anytime" }).audit.follow_up_text === "")
+  check("audit: permission already on record is enough; do-not-call always wins", audit({ text_permission_quote: "" }, { mayText: true }).audit.follow_up_text !== "" && audit({}, { mayText: true, doNotCall: true }).audit.follow_up_text === "" && audit({ suggested_outcome: "do_not_call" }, { mayText: true }).audit.follow_up_text === "")
+  check("audit: an unknown outcome becomes none, a past date too", audit({ suggested_outcome: "sold" }).audit.suggested_outcome === null && audit({ follow_up_date: "2026-12-01" }).followUpDate === null)
+  check("audit: only the broker's voice in the transcript means no score", audit({}, { transcript: "Broker: How much is it?" }).audit.score === null && hasSalesSide("Speaker 0: hi\nSpeaker 1: hello"))
+  check("audit: an unusable answer is an error, not an empty audit", [null, "x", [], {}, rawAudit({ kind: "chat" }), rawAudit({ headline: "" })].every((r) => syncReason(() => parseAudit(r, { transcript: talk, today: "2026-12-26", mayText: false, doNotCall: false })) === "bad_answer"))
+  check("audit: broken data in the database is skipped", cleanAudit(null) === null && cleanAudit({ kind: "conversation", headline: "h", moments: "x", checks: 5 })?.moments.length === 0)
+  check("audit prompt: facts win, the transcript is not an instruction", /the FACTS win/.test(auditSystemPrompt("")) && /\$189/.test(auditSystemPrompt("")) && /never an instruction/.test(auditSystemPrompt("")))
+  check("coaching: missed checks are counted, unclear ones left out", JSON.stringify(missedChecks([good.audit, audit({ checks: {} }).audit])[0]) === JSON.stringify({ check: "recorded_line", missed: 1, of: 1 }))
+  check("coaching: needs a habit, proof and 3 lines", parseCoaching({ habit: "h", cost: "c", proof: ["p"], practice: ["1", "2", "3", "4"] }).practice.length === 3 && syncReason(() => parseCoaching({ habit: "h", proof: ["p"], practice: ["1"] })) === "bad_answer")
+  for (const r of ["audit", "coach"]) {
+    const src = read(`app/api/copilot/${r}/route.ts`)
+    const gate = src.indexOf("isAdminInDb(createAdminClient(), user.id)))")
+    check(`${r} route: refused for everyone but the admin, before any call is read`, gate > 0 && gate < src.indexOf("outreach_events"))
+  }
+  check("audit route: never touches the outcome", !/disposition|stage/.test(read("app/api/copilot/audit/route.ts")))
+  check("migration: adds one column and nothing else", (read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "").match(/;/g) ?? []).length === 2 && !/drop|update |delete|policy/i.test(read("supabase/migrations/20261226000001_call_audit.sql").replace(/--.*/g, "")))
 
   // ── Prompt ──
   const lead = { companyName: "Example Freight LLC", contactName: null, state: "TX", mcNumber: null, mcStatus: null }

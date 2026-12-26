@@ -27,6 +27,8 @@ interface LivePanelProps {
   getSources: () => MediaSources
   /** Latest full transcript ("Broker: …\nAgent: …"), for saving after the call. */
   onTranscript: (text: string) => void
+  /** Shown above the transcript once the call is over. */
+  afterCall?: React.ReactNode
 }
 
 /** A sentence can arrive in two pieces; this short wait joins them before asking the AI. */
@@ -314,7 +316,8 @@ export function LivePanel(props: LivePanelProps) {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {!on && (
+        {callEnded && props.afterCall}
+        {!on && !callEnded && (
           <p className="text-xs text-muted-foreground">
             Copilot is off. Turn it on to transcribe this call and get the next line to say. Nothing is sent to any
             service while it is off.

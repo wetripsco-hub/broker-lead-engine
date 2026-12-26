@@ -1,5 +1,6 @@
 // Agent call recording: webhook flow, who may listen, Call Reviews filters, signature check.
 //   npx tsx scripts/_call-recording-tests.ts
+import { startingOutcome } from "../lib/copilot/outcome"
 import { generateKeyPairSync, sign } from "crypto"
 import { readFileSync } from "fs"
 import {
@@ -197,7 +198,9 @@ async function main() {
     const dialer = read("components/leads/dialer-modal.tsx")
     check("dialer: eventId goes in client_state", /btoa\(JSON\.stringify\(\{ leadId, agentId, eventId: eventIdRef\.current \}\)\)/.test(dialer))
     check("dialer: answered call has no close or skip until a save fails", /canSkip\s+= phase === "ended" && \(!answered \|\| saveFailed\)/.test(dialer) && !/\{isEnded && \(\s*<button\s+onClick=\{onClose\}/.test(dialer))
-    check("dialer: default outcome doesn't read a stale timer", /answeredRef\.current \? "not_interested" : "no_answer"/.test(dialer))
+    check("dialer: starting outcome doesn't read a stale timer", /setDisposition\(startingOutcome\(answeredRef\.current, adminCopilot\)\)/.test(dialer))
+    check("outcome: the admin's answered call starts empty, unanswered with No answer", startingOutcome(true, true) === "" && startingOutcome(false, true) === "no_answer")
+    check("outcome: agents start as before", startingOutcome(true, false) === "not_interested" && startingOutcome(false, false) === "no_answer")
     check("direct dialer: eventId goes in client_state", /eventId: eventIdRef\.current/.test(read("components/dialer/dialer-widget.tsx")))
     const disclosure = "this call may be recorded for quality"
     const opener = (section: string, item: string) => CALL_SCRIPT.find((s) => s.id === section)!.items.find((i) => i.id === item)!.lines[0].text

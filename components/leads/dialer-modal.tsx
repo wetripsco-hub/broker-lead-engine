@@ -20,6 +20,9 @@ import {
 } from "@/app/(dashboard)/leads/[id]/call-actions"
 import { CopilotPanel } from "@/components/copilot/copilot-panel"
 import { LivePanel } from "@/components/copilot/live-panel"
+import { AfterCallAudit } from "@/components/copilot/after-call-audit"
+import { outcomeFromAi, startingOutcome } from "@/lib/copilot/outcome"
+import { useAudit } from "@/lib/copilot/use-audit"
 import type { CallWrapUp } from "@/lib/copilot/types"
 import { DISPOSITION_LABEL, DISPOSITION_MENU, isSmsPermissionOutcome } from "@/lib/call-dispositions"
 import { OUTCOME_NEXT_ACTION } from "@/lib/call-script/script"
@@ -45,7 +48,7 @@ interface DialerModalProps {
   brokerName: string | null
   /** Copilot preference chosen on the lead page before dialing. */
   copilotOn?: boolean
-  /** Admin's own calls: the live screen, and why an AI summary is missing. Agents' screen is unchanged. */
+  /** Admin's own calls: the live screen, the audit, and no outcome until one is chosen. Agents' screen is unchanged. */
   adminCopilot?: boolean
   /** For the call script panel: the lead's contact name, the caller's name, the admin-set callback number. */
   contactName?: string | null
@@ -153,7 +156,7 @@ export function DialerModal({
   const [phase, setPhase] = useState<Phase>("connecting")
   const [muted, setMuted] = useState(false)
   const [seconds, setSeconds] = useState(0)
-  const [disposition, setDisposition] = useState<DispositionKey>("no_answer")
+  const [disposition, setDisposition] = useState<DispositionKey | "">("no_answer")
   const [notes, setNotes] = useState("")
   const [isPending, startTransition] = useTransition()
   const [answered, setAnswered] = useState(false)
@@ -173,7 +176,9 @@ export function DialerModal({
   const transcriptRef = useRef("")
   const [wrapUp, setWrapUp] = useState<CallWrapUp | null>(null)
   const [wrapUpLoading, setWrapUpLoading] = useState(false)
-  const [wrapUpError, setWrapUpError] = useState<string | null>(null)
+  const { state: auditState, run: runAudit } = useAudit()
+  const [aiOutcome, setAiOutcome] = useState<ReturnType<typeof outcomeFromAi> | null>(null)
+  const [aiSummary, setAiSummary] = useState<string | null>(null)
   const [followUpDate, setFollowUpDate] = useState("")
   const handleTranscript = useCallback((t: string) => { transcriptRef.current = t }, [])
   const getSources = useCallback(() => {
@@ -204,9 +209,21 @@ export function DialerModal({
     endedRef.current = true
     if (timerRef.current) clearInterval(timerRef.current)
     setPhase("ended")
-    // Auto-select disposition based on whether call was ever active
-    setDisposition(answeredRef.current ? "not_interested" : "no_answer")
-  }, [])
+    setDisposition(startingOutcome(answeredRef.current, adminCopilot))
+  }, [adminCopilot])
+
+  // Admin: the audit, and an outcome only when nothing is chosen yet and it has no side effects.
+  const auditCall = async () => {
+    if (!eventIdRef.current) return
+    const r = await runAudit(eventIdRef.current, transcriptRef.current)
+    if (!r) return
+    const ai = outcomeFromAi(r.audit.suggested_outcome)
+    setDisposition((d) => d || ai.select)
+    setAiOutcome(ai)
+    setAiSummary(r.summary)
+    setNotes((n) => n || r.summary)
+    setFollowUpDate((d) => d || (r.followUpDate ?? ""))
+  }
 
   // After the call: persist the transcript right away, then ask for a short
   // summary + suggested disposition (the agent still confirms before saving).
@@ -215,6 +232,11 @@ export function DialerModal({
     const transcript = transcriptRef.current
     if (!transcript.trim()) return
     if (eventIdRef.current) saveCallTranscript(eventIdRef.current, transcript)
+    if (adminCopilot) {
+      // Once per call: a failed save brings the screen back here.
+      if (auditState.kind === "none") void auditCall()
+      return
+    }
     let cancelled = false
     setWrapUpLoading(true)
     fetch("/api/copilot/summarize", {
@@ -222,12 +244,7 @@ export function DialerModal({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leadId, transcript }),
     })
-      .then(async (r) => {
-        if (r.ok) return r.json()
-        const { reason } = (await r.json().catch(() => ({}))) as { reason?: string }
-        if (!cancelled) setWrapUpError(reason ?? "the AI request failed.")
-        return null
-      })
+      .then((r) => (r.ok ? r.json() : null))
       .then((w: CallWrapUp | null) => {
         if (cancelled || !w) return
         setWrapUp(w)
@@ -235,7 +252,7 @@ export function DialerModal({
         setNotes((n) => n || w.summary)
         setFollowUpDate(w.follow_up_date ?? "")
       })
-      .catch(() => !cancelled && setWrapUpError("the app's server could not be reached."))
+      .catch(() => {})
       .finally(() => !cancelled && setWrapUpLoading(false))
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -391,6 +408,7 @@ export function DialerModal({
 
   function handleSaveDisposition() {
     if (!eventIdRef.current) { onClose(); return }
+    if (!disposition) return
     startTransition(async () => {
       setPhase("saving")
       const { error } = await saveCallDisposition(
@@ -399,7 +417,7 @@ export function DialerModal({
         disposition,
         notes,
         seconds,
-        { aiSummary: wrapUp?.summary ?? null, followUpDate: followUpDate || null },
+        { aiSummary: wrapUp?.summary ?? aiSummary, followUpDate: followUpDate || null },
       )
       if (error) {
         toast.error(`Save failed: ${error}`)
@@ -638,12 +656,6 @@ export function DialerModal({
               </div>
             )}
 
-            {adminCopilot && wrapUpError && (
-              <p role="status" className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                No AI summary: {wrapUpError} You can still save the call.
-              </p>
-            )}
-
             {/* Disposition select */}
             <div className="space-y-1.5">
               <label className="text-xs text-muted-foreground" htmlFor="disposition-select">
@@ -656,14 +668,25 @@ export function DialerModal({
                 disabled={phase === "saving"}
                 className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
               >
+                {adminCopilot && answered && <option value="" disabled>Choose what happened</option>}
                 {DISPOSITIONS.map((d) => (
                   <option key={d} value={d}>{DISPOSITION_LABEL[d]}</option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground">
-                Next: {OUTCOME_NEXT_ACTION[disposition] ?? "—"}
-              </p>
-              {isSmsPermissionOutcome(disposition) && (
+              {aiOutcome?.hint && (
+                <p role="status" className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+                  {aiOutcome.hint} If that is right, choose it above.
+                </p>
+              )}
+              {aiOutcome?.select && aiOutcome.select === disposition && (
+                <p role="status" className="text-xs text-blue-700 dark:text-blue-400">Suggested by the audit. Check it before you save.</p>
+              )}
+              {disposition && (
+                <p className="text-xs text-muted-foreground">
+                  Next: {OUTCOME_NEXT_ACTION[disposition] ?? "—"}
+                </p>
+              )}
+              {disposition && isSmsPermissionOutcome(disposition) && (
                 <p className="text-xs text-blue-700 dark:text-blue-400">
                   Saving this records that they gave permission to be texted, with today&apos;s date.
                 </p>
@@ -691,7 +714,7 @@ export function DialerModal({
               />
             </div>
 
-            {wrapUp && (
+            {(wrapUp || aiSummary) && (
               <div className="space-y-1.5">
                 <label className="text-xs text-muted-foreground" htmlFor="follow-up-date">
                   Follow-up date <span className="text-muted-foreground/60">(optional)</span>
@@ -711,7 +734,7 @@ export function DialerModal({
             <Button
               className="w-full gap-2"
               onClick={handleSaveDisposition}
-              disabled={isPending || phase === "saving"}
+              disabled={isPending || phase === "saving" || !disposition}
             >
               <CheckCircle2 className="size-4" />
               {phase === "saving" ? "Saving…" : "Save & close"}
@@ -738,6 +761,7 @@ export function DialerModal({
           callbackPhone={callbackPhone}
           getSources={getSources}
           onTranscript={handleTranscript}
+          afterCall={<AfterCallAudit state={auditState} onRetry={auditCall} />}
         />
       ) : (
         <CopilotPanel
