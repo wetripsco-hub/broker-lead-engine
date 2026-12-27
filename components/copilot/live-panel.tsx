@@ -31,6 +31,8 @@ interface LivePanelProps {
   getSources: () => MediaSources
   /** Latest full transcript ("Broker: …\nAgent: …"), for saving after the call. */
   onTranscript: (text: string) => void
+  /** Both sides of the call are being transcribed. */
+  onListening?: () => void
   /** Shown above the transcript once the call is over. */
   afterCall?: React.ReactNode
 }
@@ -62,7 +64,7 @@ const ready = (l: ReadyLine, source: "instant" | "script", now: number): LiveLin
 
 /** The admin's call screen: one line to read aloud, with the next answer waiting underneath. */
 export function LivePanel(props: LivePanelProps) {
-  const { leadId, callId, callLive, callEnded, digitKeysFree, contactName, agentName, callbackPhone, campaignScript, getSources, onTranscript } = props
+  const { leadId, callId, callLive, callEnded, digitKeysFree, contactName, agentName, callbackPhone, campaignScript, getSources, onTranscript, onListening } = props
   const [on, setOn] = useState(props.initialOn)
   const [ctx, setCtx] = useState<(CopilotContext & { campaign: Campaign | null }) | null>(null)
   const [claude, setClaude] = useState<ClaudePanelStatus | null>(null)
@@ -283,6 +285,10 @@ export function LivePanel(props: LivePanelProps) {
     )
   }, [bubbles, onTranscript])
 
+  useEffect(() => {
+    if (status === "live") onListening?.()
+  }, [status, onListening])
+
   // ── Buttons and keys ──
   const pick = useCallback((l: ReadyLine, source: "instant" | "script") => dispatch({ type: "pick", line: ready(l, source, Date.now()) }), [])
   const bringUp = useCallback(() => dispatch({ type: "bringUp", now: Date.now() }), [])
@@ -360,7 +366,7 @@ export function LivePanel(props: LivePanelProps) {
 
             {claude && !claude.signedIn && <Notice tone="error">{claude.text}</Notice>}
 
-            <div className="flex min-h-5 items-baseline justify-between gap-3">
+            <div className="flex min-h-5 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <p className="text-sm text-muted-foreground">
                 {means && (
                   <>
@@ -368,7 +374,7 @@ export function LivePanel(props: LivePanelProps) {
                   </>
                 )}
               </p>
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex min-w-0 max-w-full items-center gap-3">
                 {claude?.signedIn && <p className="text-xs text-muted-foreground">{claude.text}</p>}
                 <StatusLine status={status} detail={detail} callLive={callLive} />
               </div>

@@ -197,14 +197,12 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                   active={pathname === "/account"}
                 />
               )}
-              {!isAdmin && (
-                <NavLink
-                  href="/practice"
-                  label="Script practice"
-                  icon={GraduationCap}
-                  active={pathname === "/practice"}
-                />
-              )}
+              <NavLink
+                href="/practice"
+                label={isAdmin ? "Practice call" : "Script practice"}
+                icon={GraduationCap}
+                active={pathname === "/practice"}
+              />
               <NavLink
                 href="/mic-check"
                 label="Mic check"

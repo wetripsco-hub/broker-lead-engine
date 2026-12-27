@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
-import Link from "next/link"
 import { createClient } from "@/lib/supabase/server"
+import { AdminPractice } from "@/components/practice/admin-practice"
 import { ScriptPractice, type ItemProgress } from "@/components/practice/script-practice"
 import { practiceSections, sectionItemIds } from "@/lib/practice/units"
 import { PASS_ACCURACY } from "@/lib/practice/match"
@@ -17,20 +17,7 @@ export default async function PracticePage() {
   } = await supabase.auth.getUser()
   if (!user) redirect("/login")
 
-  if (user.app_metadata?.role === "admin") {
-    return (
-      <div className="mx-auto max-w-2xl p-3 sm:p-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Script practice</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This page is for agents: they read the script out loud and the words light up as they say them. You see each agent&apos;s results on the{" "}
-          <Link href="/agents" className="underline underline-offset-2">
-            Agents
-          </Link>{" "}
-          page, and you can assign training from Notice.
-        </p>
-      </div>
-    )
-  }
+  if (user.app_metadata?.role === "admin") return <AdminPractice supabase={supabase} userId={user.id} />
 
   const { data: agent } = await (supabase.from("agents") as any).select("id, name").eq("user_id", user.id).maybeSingle()
   if (!agent) redirect("/dashboard")

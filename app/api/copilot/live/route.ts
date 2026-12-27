@@ -1,43 +1,26 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
-import { createAdminClient } from "@/lib/supabase/admin"
-import { isAdminInDb } from "@/lib/voice-agents/admin-check"
-import { canUseClaudeLocal } from "@/lib/copilot/claude-guard"
+import { callUser, canUseClaudeLocal } from "@/lib/copilot/claude-guard"
 import { answerLive, liveUserPrompt } from "@/lib/copilot/live-answer"
 import { liveCallData } from "@/lib/copilot/live-call"
-import { isLocalApp } from "@/lib/copilot/local-app"
-import { remember } from "@/lib/copilot/remember"
-import { checkRateLimit } from "@/lib/copilot/server"
-import type { Turn } from "@/lib/copilot/types"
-
-const MAX_TURNS = 12
-const MAX_TURN_CHARS = 600
-const KEEP_MS = 5 * 60_000
+import { checkRateLimit, cleanTurns } from "@/lib/copilot/server"
 
 // The next line for the admin's live screen, streamed as one JSON event per line.
 // Agents keep /api/copilot/suggest.
 export async function POST(request: Request) {
   const supabase = await createClient()
-  // On the admin's own computer the login token's signature is checked here instead of over the
-  // network, and the admin role is asked again every 5 minutes instead of for every sentence.
-  const local = isLocalApp(request.headers)
-  const userId = local
-    ? (await supabase.auth.getClaims()).data?.claims.sub
-    : (await supabase.auth.getUser()).data.user?.id
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const isAdmin = await remember(`admin:${userId}`, local ? KEEP_MS : 0, () => isAdminInDb(createAdminClient(), userId))
-  if (!isAdmin) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const user = await callUser(request, supabase)
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!user.isAdmin) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const { userId, local } = user
 
-  let body: { leadId?: string; callId?: string; turns?: Turn[]; urdu?: boolean }
+  let body: { leadId?: string; callId?: string; turns?: unknown; urdu?: boolean }
   try {
     body = await request.json()
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 })
   }
-  const turns = (Array.isArray(body.turns) ? body.turns : [])
-    .filter((t) => (t?.speaker === "broker" || t?.speaker === "agent") && typeof t.text === "string" && t.text.trim())
-    .slice(-MAX_TURNS)
-    .map((t) => ({ speaker: t.speaker, text: t.text.trim().slice(0, MAX_TURN_CHARS) }))
+  const turns = cleanTurns(body.turns, 12)
   if (!body.leadId || !turns.some((t) => t.speaker === "broker")) {
     return NextResponse.json({ error: "Nothing to answer" }, { status: 400 })
   }
@@ -49,7 +32,7 @@ export async function POST(request: Request) {
   const data = await liveCallData(supabase, userId, body.leadId, local ? null : said)
   if (!data) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
 
-  const useClaude = await canUseClaudeLocal(request, userId, async () => isAdmin)
+  const useClaude = await canUseClaudeLocal(request, userId, async () => user.isAdmin)
 
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({

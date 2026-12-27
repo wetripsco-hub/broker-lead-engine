@@ -6,7 +6,7 @@ import { apiRuleFor, clientIp, hitRateLimit } from "@/lib/rate-limit"
 export async function middleware(request: NextRequest) {
   // The admin's live copilot on their own computer: the route checks the login itself, and these two
   // trips to the database would come before every line. The website never takes this path.
-  if (request.nextUrl.pathname === "/api/copilot/live" && isLocalApp(request.headers)) return NextResponse.next()
+  if (["/api/copilot/live", "/api/copilot/practice"].includes(request.nextUrl.pathname) && isLocalApp(request.headers)) return NextResponse.next()
 
   // Per-IP rate limit on /api/* (provider webhooks and email tracking excepted).
   const rule = apiRuleFor(request.nextUrl.pathname)

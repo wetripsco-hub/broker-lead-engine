@@ -29,6 +29,9 @@ export type ClaudeStatus =
   | { state: "api_key" }
   | { state: "error" }
 
+/** Each of these keeps its own started process waiting for the next question. */
+type Slot = "live" | "customer"
+
 export interface ClaudeAsk {
   system: string
   user: string
@@ -37,8 +40,11 @@ export interface ClaudeAsk {
   /** False = write at once, without thinking first. */
   think?: boolean
   timeoutMs: number
-  /** "live" answers replace each other and stop with the call; a "task" (summary) runs to its end. */
-  kind: "live" | "task"
+  /**
+   * "live" answers replace each other and stop with the call; "customer" is the other person on a
+   * practice call and stops with it too; a "task" (summary) runs to its end.
+   */
+  kind: Slot | "task"
   onText?: (full: string) => void
 }
 
@@ -49,7 +55,7 @@ export interface ClaudeAnswer {
 }
 
 interface Proc {
-  kind: "live" | "task" | "status"
+  kind: ClaudeAsk["kind"] | "status"
   close: () => void
 }
 interface Warm {
@@ -58,7 +64,7 @@ interface Warm {
   close: () => void
 }
 interface Pool {
-  warm: Warm | null
+  warm: Partial<Record<Slot, Warm>>
   running: Set<Proc>
   status: { value: ClaudeStatus; at: number } | null
   statusRun: Promise<ClaudeStatus> | null
@@ -67,9 +73,9 @@ interface Pool {
 
 // On globalThis, so a hot reload keeps the same processes instead of losing track of them.
 const g = globalThis as typeof globalThis & { __claudeLocalPool?: Pool }
-const pool: Pool = (g.__claudeLocalPool ??= { warm: null, running: new Set(), status: null, statusRun: null, idle: null })
+const pool: Pool = (g.__claudeLocalPool ??= { warm: {}, running: new Set(), status: null, statusRun: null, idle: null })
 
-export const claudeProcessCount = () => pool.running.size + (pool.warm ? 1 : 0)
+export const claudeProcessCount = () => pool.running.size + Object.keys(pool.warm).length
 
 /**
  * Environment for the Claude process: PATH, home folder and the rest of the system
@@ -112,15 +118,17 @@ function touch() {
   pool.idle.unref?.()
 }
 
-function dropWarm() {
-  pool.warm?.close()
-  pool.warm = null
+function dropWarm(slots: Slot[] = ["live", "customer"]) {
+  for (const slot of slots) {
+    pool.warm[slot]?.close()
+    delete pool.warm[slot]
+  }
 }
 
-/** Stops the warm process and live answers; "all" also stops summaries. */
+/** Stops the waiting processes and everything that belongs to a call; "all" also stops summaries. */
 export function closeClaude(scope: "live" | "all") {
   dropWarm()
-  for (const p of [...pool.running]) if (scope === "all" || p.kind === "live") p.close()
+  for (const p of [...pool.running]) if (scope === "all" || p.kind === "live" || p.kind === "customer") p.close()
 }
 
 function track(kind: Proc["kind"], close: () => void): Proc {
@@ -135,11 +143,11 @@ function track(kind: Proc["kind"], close: () => void): Proc {
   return proc
 }
 
-function startWarm(p: Setup) {
+function startWarm(slot: Slot, p: Setup) {
   const key = keyOf(p)
-  if (pool.warm?.key === key) return
-  dropWarm()
-  if (pool.running.size >= MAX_PROCESSES) return
+  if (pool.warm[slot]?.key === key) return
+  dropWarm([slot])
+  if (claudeProcessCount() >= MAX_PROCESSES) return
   let closed = false
   const ready = sdk().then(({ startup }) => startup({ options: options(p), initializeTimeoutMs: 20_000 }))
   const warm: Warm = {
@@ -151,9 +159,9 @@ function startWarm(p: Setup) {
     },
   }
   ready.catch(() => {
-    if (!closed && pool.warm === warm) pool.warm = null
+    if (!closed && pool.warm[slot] === warm) delete pool.warm[slot]
   })
-  pool.warm = warm
+  pool.warm[slot] = warm
 }
 
 /** Reads the login state in a process that never gets a prompt, so it costs nothing. */
@@ -209,10 +217,10 @@ export async function claudeStatus(): Promise<ClaudeStatus> {
 }
 
 /** Called when the dialer opens. */
-export async function warmClaude(p: Setup): Promise<ClaudeStatus> {
+export async function warmClaude(p: Setup, slot: Slot = "live"): Promise<ClaudeStatus> {
   touch()
   const status = await claudeStatus()
-  if (status.state === "signed_in") startWarm(p)
+  if (status.state === "signed_in") startWarm(slot, p)
   return status
 }
 
@@ -233,10 +241,12 @@ export async function askClaude(p: ClaudeAsk): Promise<ClaudeAnswer> {
   if (status.state === "error") throw new LlmError("Claude did not start", 502, "failed")
 
   // A newer live question makes the older answer useless.
-  if (p.kind === "live") for (const r of [...pool.running]) if (r.kind === "live") r.close()
-  const warm = pool.warm?.key === keyOf(p) ? pool.warm : null
-  if (warm) pool.warm = null
-  else if (pool.running.size + 1 >= MAX_PROCESSES) dropWarm()
+  if (p.kind !== "task") for (const r of [...pool.running]) if (r.kind === p.kind) r.close()
+  const slot = p.kind === "task" ? null : p.kind
+  const waiting = slot && pool.warm[slot]
+  const warm = waiting?.key === keyOf(p) ? waiting : null
+  if (slot && warm) delete pool.warm[slot]
+  else if (claudeProcessCount() >= MAX_PROCESSES) dropWarm()
   if (pool.running.size >= MAX_PROCESSES) throw new LlmError("Claude is busy", 503, "overloaded")
 
   let session: Query | WarmQuery | null = null
@@ -290,11 +300,14 @@ export async function askClaude(p: ClaudeAsk): Promise<ClaudeAnswer> {
   }
 
   // The next live question gets a process that is already started.
-  if (p.kind === "live") startWarm(p)
+  if (slot) startWarm(slot, p)
 
   let outcome = "ok"
+  let answered = false
   try {
-    return await Promise.race([work(), ended])
+    const answer = await Promise.race([work(), ended])
+    answered = true
+    return answer
   } catch (err) {
     const e = err instanceof LlmError ? err : errorFor(undefined, err instanceof Error ? err.message : "")
     outcome = e.reason
@@ -306,6 +319,8 @@ export async function askClaude(p: ClaudeAsk): Promise<ClaudeAnswer> {
   } finally {
     clearTimeout(timer)
     proc.close()
+    // On a practice call there was no room for it before: the other side's process was waiting too.
+    if (slot && answered) startWarm(slot, p)
     touch()
     console.info(`[copilot] claude model=${p.model} kind=${p.kind} warm=${!!warm} outcome=${outcome} ms=${Date.now() - started}`)
   }

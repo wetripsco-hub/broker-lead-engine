@@ -15,13 +15,13 @@ export type AuditState =
 export function useAudit(initial: CallAudit | null = null) {
   const [state, setState] = useState<AuditState>(initial ? { kind: "done", audit: initial, note: null, saveError: null } : { kind: "none" })
 
-  const run = useCallback(async (eventId: string, transcript?: string): Promise<AuditAnswer | null> => {
+  const ask = useCallback(async (url: string, question: object): Promise<AuditAnswer | null> => {
     setState({ kind: "loading" })
     try {
-      const res = await fetch("/api/copilot/audit", {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId, transcript }),
+        body: JSON.stringify(question),
       })
       const body = (await res.json().catch(() => null)) as (AuditAnswer & { reason?: string }) | null
       if (!res.ok || !body?.audit) {
@@ -36,5 +36,9 @@ export function useAudit(initial: CallAudit | null = null) {
     }
   }, [])
 
-  return { state, run }
+  const run = useCallback((eventId: string, transcript?: string) => ask("/api/copilot/audit", { eventId, transcript }), [ask])
+  /** A practice call is not in the database: its audit is only shown. */
+  const runPractice = useCallback((leadId: string, transcript: string) => ask("/api/copilot/practice/audit", { leadId, transcript }), [ask])
+
+  return { state, run, runPractice }
 }

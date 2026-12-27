@@ -154,10 +154,11 @@ async function main() {
   const agentButton = button.slice(button.indexOf("function AgentCallButton"))
   check("copilot: on by default for the admin, off for agents", /setCopilotOn\] = useState\(true\)/.test(button.slice(0, button.indexOf("function AgentCallButton"))) && /setCopilotOn\] = useState\(false\)/.test(agentButton))
   const liveRoute = read("app/api/copilot/live/route.ts")
-  check("live route: refused for everyone but the admin, before reading anything", liveRoute.indexOf("if (!isAdmin) return") > liveRoute.indexOf("isAdminInDb(createAdminClient(), userId)") && liveRoute.indexOf("isAdminInDb(createAdminClient(), userId)") > 0 && liveRoute.indexOf("if (!isAdmin) return") < liveRoute.indexOf("request.json()"))
-  check("live route: nothing is remembered and the login is asked over the network, except on the admin's computer", /local\s+\? \(await supabase\.auth\.getClaims\(\)\)/.test(liveRoute) && /local \? KEEP_MS : 0/.test(liveRoute) && /local \? null : said/.test(liveRoute))
+  const guard = read("lib/copilot/claude-guard.ts")
+  check("live route: refused for everyone but the admin, before reading anything", liveRoute.indexOf("if (!user.isAdmin) return") > liveRoute.indexOf("await callUser(request, supabase)") && liveRoute.indexOf("await callUser(request, supabase)") > 0 && liveRoute.indexOf("if (!user.isAdmin) return") < liveRoute.indexOf("request.json()") && /isAdminInDb\(createAdminClient\(\), userId\)/.test(guard))
+  check("live route: nothing is remembered and the login is asked over the network, except on the admin's computer", /local\s+\? \(await supabase\.auth\.getClaims\(\)\)/.test(guard) && /local \? KEEP_MS : 0/.test(guard) && /local \? null : said/.test(liveRoute))
   const mw = read("middleware.ts")
-  check("middleware: only the live route on the admin's computer skips the usual checks", /pathname === "\/api\/copilot\/live" && isLocalApp\(request\.headers\)\) return/.test(mw) && (mw.match(/NextResponse\.next\(\)/g) ?? []).length === 1)
+  check("middleware: only the two routes of a call on the admin's computer skip the usual checks", /\["\/api\/copilot\/live", "\/api\/copilot\/practice"\]\.includes\(request\.nextUrl\.pathname\) && isLocalApp\(request\.headers\)\) return/.test(mw) && (mw.match(/NextResponse\.next\(\)/g) ?? []).length === 1)
   check("rate limit: agents' limit is unchanged", checkRateLimit("t1") && !checkRateLimit("t1"))
 
   // ── Instant answers ──

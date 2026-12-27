@@ -2,7 +2,7 @@ import { interpolate } from "@/lib/email/resend"
 import { spokenContactName } from "@/lib/voice-agents/names"
 import { createClient } from "@/lib/supabase/server"
 import { llmProvider } from "./llm"
-import type { CopilotContext } from "./types"
+import type { CopilotContext, Turn } from "./types"
 
 type Supabase = Awaited<ReturnType<typeof createClient>>
 
@@ -72,4 +72,14 @@ export function checkRateLimit(callKey: string, { max = MAX_PER_CALL, gapMs = MI
   if (u.count >= max || now - u.last < gapMs) return false
   callUsage.set(callKey, { count: u.count + 1, last: now })
   return true
+}
+
+const MAX_TURN_CHARS = 600
+
+/** The last turns of a conversation as the browser sent them, with anything else thrown away. */
+export function cleanTurns(raw: unknown, max: number): Turn[] {
+  return ((Array.isArray(raw) ? raw : []) as Array<Partial<Turn> | null>)
+    .filter((t): t is Turn => (t?.speaker === "broker" || t?.speaker === "agent") && typeof t.text === "string" && !!t.text.trim())
+    .slice(-max)
+    .map((t) => ({ speaker: t.speaker, text: t.text.trim().slice(0, MAX_TURN_CHARS) }))
 }
