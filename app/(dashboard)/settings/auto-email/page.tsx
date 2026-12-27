@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { loadSettings } from "@/lib/auto-email"
+import { dueFollowUps } from "@/lib/auto-email/follow-ups"
 import { AutoEmailClient } from "./auto-email-client"
 
 export const dynamic = "force-dynamic"
@@ -17,15 +18,16 @@ export default async function AutoEmailSettingsPage() {
   const admin = createAdminClient()
   const settings = await loadSettings()
 
-  const [{ data: tpl }, { data: camps }, { data: agents }, { data: runs }, { data: pend }] = await Promise.all([
+  const [{ data: tpl }, { data: camps }, { data: agents }, { data: runs }, { data: pend }, due] = await Promise.all([
     (admin.from("email_templates") as any).select("id, name").order("name"),
     (admin.from("campaigns") as any).select("id, name").order("name"),
     (admin.from("agents") as any).select("id, name").order("name"),
     (admin.from("auto_email_runs") as any)
-      .select("run_date, slot_hour, tz, planned, sent, failed, note, created_at")
+      .select("*")
       .order("created_at", { ascending: false })
       .limit(40),
     (admin as any).rpc("auto_email_pending_by_state", { p_campaign: settings.campaignId }),
+    dueFollowUps(admin, settings).then((d) => d.length, () => null),
   ])
   const waiting = ((pend ?? []) as Array<{ n: number }>).reduce((a, r) => a + Number(r.n), 0)
 
@@ -36,8 +38,9 @@ export default async function AutoEmailSettingsPage() {
         templates={(tpl ?? []) as Array<{ id: string; name: string }>}
         campaigns={(camps ?? []) as Array<{ id: string; name: string }>}
         agents={(agents ?? []) as Array<{ id: string; name: string }>}
-        runs={(runs ?? []) as Array<{ run_date: string; slot_hour: number; tz: string; planned: number; sent: number; failed: number; note: string | null; created_at: string }>}
+        runs={(runs ?? []) as Array<{ run_date: string; slot_hour: number; tz: string; planned: number; sent: number; failed: number; note: string | null; created_at: string; kind?: string }>}
         waiting={waiting}
+        due={due}
       />
     </div>
   )

@@ -97,6 +97,8 @@ export interface LlmRequest {
   reliable?: boolean
   /** Total time for all attempts. Only used with `reliable`. */
   timeoutMs?: number
+  /** Nobody is waiting on the phone: let the model think longer. Only used with `reliable`. */
+  thinkMore?: boolean
 }
 
 export async function generateJson<T>(req: LlmRequest): Promise<T> {

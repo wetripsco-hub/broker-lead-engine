@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Users,
   RefreshCw,
+  Bot,
   Mail,
   MessageSquare,
   Inbox,
@@ -182,6 +183,7 @@ export function AppSidebar({ userName, userEmail, role, agentId, unreadSmsCount,
                 active={pathname === "/emails" || pathname.startsWith("/emails/")}
                 badge={<UnreadSmsBadge initialCount={unreadEmailCount} channel="email" />}
               />
+              {isAdmin && <NavLink href="/ai-replies" label="AI email replies" icon={Bot} active={pathname === "/ai-replies"} />}
               <NavLink
                 href="/tickets"
                 label="Support"

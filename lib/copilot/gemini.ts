@@ -22,8 +22,8 @@ export function pickModels(ids: string[]): string[] {
 }
 
 /** thinkingLevel exists from Gemini 3 on; older models reject it with a 400. */
-export function thinkingConfig(model: string): { thinkingConfig?: { thinkingLevel: "LOW" } } {
-  return version(model) >= 3 ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}
+export function thinkingConfig(model: string, more = false): { thinkingConfig?: { thinkingLevel: "LOW" | "HIGH" } } {
+  return version(model) >= 3 ? { thinkingConfig: { thinkingLevel: more ? "HIGH" : "LOW" } } : {}
 }
 
 interface GeminiResponse {
@@ -101,7 +101,7 @@ async function ask<T>(key: string, model: string, req: LlmRequest, signal: Abort
         generationConfig: {
           responseMimeType: "application/json",
           maxOutputTokens: Math.max(req.maxTokens ?? 0, 2048),
-          ...thinkingConfig(model),
+          ...thinkingConfig(model, req.thinkMore),
         },
       }),
       signal,

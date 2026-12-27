@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { syncInbox } from "@/lib/email/imap-sync"
+import { runReplies } from "@/lib/auto-email/replies"
 
 export const maxDuration = 60
 
@@ -35,6 +36,7 @@ export const maxDuration = 60
  *      ("baselined": true) — replies are picked up from the next run on.
  */
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now()
   let authorised = false
 
   const secret = process.env.CRON_SECRET
@@ -54,6 +56,9 @@ export async function GET(req: NextRequest) {
 
   try {
     const result = await syncInbox()
+    // The AI's answers take longer than the scheduler waits, so they are written after this one is sent.
+    // They have their own switch in Settings > Auto email. One answer may take 40 s, so none is started late.
+    after(() => runReplies(startedAt + 18_000).catch((err) => console.error("[auto-email] replies failed:", err instanceof Error ? err.message : err)))
     return NextResponse.json({ ok: true, ...result })
   } catch (err) {
     return NextResponse.json(
