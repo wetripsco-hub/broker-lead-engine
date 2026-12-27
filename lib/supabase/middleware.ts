@@ -32,6 +32,24 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  // Restricted agents (app_metadata.restricted, set server-side only) may sign in
+  // and use support tickets, nothing else: no calling token, SMS, email or leads.
+  if (user?.app_metadata?.restricted === true) {
+    const p = request.nextUrl.pathname
+    const allowed =
+      p === "/tickets" || p.startsWith("/tickets/") || p.startsWith("/login") || p.startsWith("/auth")
+    if (!allowed) {
+      if (p.startsWith("/api") || request.method !== "GET") {
+        return NextResponse.json({ error: "Your account is restricted to support tickets." }, { status: 403 })
+      }
+      const url = request.nextUrl.clone()
+      url.pathname = "/tickets"
+      url.search = ""
+      return NextResponse.redirect(url)
+    }
+    return supabaseResponse
+  }
+
   const isAuthRoute = request.nextUrl.pathname.startsWith("/login")
   const isDashboardRoute =
     request.nextUrl.pathname === "/" ||
