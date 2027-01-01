@@ -12,11 +12,12 @@ import { speak } from "@/lib/copilot/voice"
 /** Quick and natural enough for one spoken sentence, measured on this computer: 1.2 to 1.3 s. */
 const CUSTOMER = { model: "claude-sonnet-5-6", effort: "low", think: false } as const
 
-// The other person on a practice call, as sound. Admin on the local app only.
+// The other person on a practice call, as sound. Admin only: Claude plays them in the
+// app on the admin's computer, Gemini everywhere else.
 export async function POST(request: Request) {
   const supabase = await createClient()
   const user = await callUser(request, supabase)
-  if (!user?.isAdmin || !user.local) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!user?.isAdmin) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
   const { leadId, callId, mood } = body
@@ -36,11 +37,11 @@ export async function POST(request: Request) {
     let line = { say: greeting(situation, data.ctx.lead.contactName), hangUp: false }
     if (turns.some((t) => t.speaker === "agent")) {
       const question = customerUserPrompt(turns)
-      const { value } = await claudeJson({ ...ask, user: question, kind: "customer", timeoutMs: 12_000 }, parseCustomer, async () =>
-        parseCustomer(await generateJson({ system: ask.system, user: question, reliable: true, timeoutMs: 12_000 })),
-      )
-      line = value
-    } else {
+      const gemini = async () => parseCustomer(await generateJson({ system: ask.system, user: question, reliable: true, timeoutMs: 12_000 }))
+      line = user.local
+        ? (await claudeJson({ ...ask, user: question, kind: "customer", timeoutMs: 12_000 }, parseCustomer, gemini)).value
+        : await gemini()
+    } else if (user.local) {
       // They picked up: get Claude ready for their first real answer.
       void warmClaude(ask, "customer").catch(() => {})
     }

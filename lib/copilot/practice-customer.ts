@@ -1,4 +1,4 @@
-// The other person on a practice call: a made-up customer, played by Claude.
+// The other person on a practice call: a made-up customer, played by the AI.
 import type { Campaign } from "./campaign"
 import { LlmError } from "./llm"
 import { MOODS, type Mood } from "./practice-moods"

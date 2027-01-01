@@ -56,7 +56,8 @@ check("sound: a sample cut in two by the download is put together", pieces[0].le
 // ── Who may use it ──
 for (const p of ["app/api/copilot/practice/route.ts", "app/api/copilot/practice/audit/route.ts"]) {
   const src = readFileSync(p, "utf8")
-  check(`${p}: admin on the local app only`, src.includes('if (!user?.isAdmin || !user.local) return NextResponse.json({ error: "Not found" }, { status: 404 })'))
+  check(`${p}: admin only`, src.includes('if (!user?.isAdmin) return NextResponse.json({ error: "Not found" }, { status: 404 })'))
+  check(`${p}: Claude only on the admin's computer`, /user\.local\s*\?\s*\(await claudeJson|useClaude: user\.local,/.test(src))
   check(`${p}: nothing is saved`, !/\.(insert|update|upsert)\(/.test(src))
 }
 check("agents still get their own practice page", readFileSync("app/(dashboard)/practice/page.tsx", "utf8").includes("<ScriptPractice"))

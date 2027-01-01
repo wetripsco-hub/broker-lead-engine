@@ -13,11 +13,11 @@ export const maxDuration = 60
 export async function POST(request: Request) {
   const supabase = await createClient()
   const user = await callUser(request, supabase)
-  if (!user?.isAdmin || !user.local) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!user?.isAdmin) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const { leadId, transcript } = (await request.json().catch(() => ({}))) as { leadId?: unknown; transcript?: unknown }
   const said = typeof transcript === "string" ? transcript.trim().slice(0, 30_000) : ""
-  const data = typeof leadId === "string" && said ? await liveCallData(supabase, user.userId, leadId, null) : null
+  const data = typeof leadId === "string" && said ? await liveCallData(supabase, user.userId, leadId, user.local ? null : said) : null
   if (!data) return NextResponse.json({ error: "Nothing to audit", reason: "there is nothing to read." }, { status: 400 })
   if (!checkRateLimit(`practice-audit:${user.userId}`, { max: 1000, gapMs: 3_000 })) {
     return NextResponse.json({ error: "Busy", reason: "this call is already being audited." }, { status: 429 })
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       today: today.date,
       mayText: false,
       doNotCall: false,
-      useClaude: true,
+      useClaude: user.local,
     })
     return NextResponse.json({ ...value, provider, note, saveError: null })
   } catch (err) {

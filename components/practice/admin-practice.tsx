@@ -42,23 +42,20 @@ async function practiceLeads(supabase: Awaited<ReturnType<typeof createClient>>)
 
 export async function AdminPractice({ supabase, userId }: { supabase: Awaited<ReturnType<typeof createClient>>; userId: string }) {
   const local = isLocalApp(await headers())
-  const [leads, { data: me }] = local
-    ? await Promise.all([practiceLeads(supabase), (supabase.from("agents") as any).select("name").eq("user_id", userId).maybeSingle()])
-    : [[], { data: null }]
+  const [leads, { data: me }] = await Promise.all([
+    practiceLeads(supabase),
+    (supabase.from("agents") as any).select("name").eq("user_id", userId).maybeSingle(),
+  ])
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-3 sm:p-6">
       <div className="max-w-2xl">
         <h1 className="text-2xl font-semibold tracking-tight">Practice call</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Claude picks up as the customer and talks to you, while the live copilot writes your next line, just as on a real call. No phone number is dialled.
+          {local ? "Claude" : "Gemini"} picks up as the customer and talks to you, while the live copilot writes your next line, just as on a real call. No phone number is dialled.
         </p>
       </div>
-      {!local ? (
-        <p className="max-w-xl rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          Practice calls run on your own Claude login, so they work only in the app on your computer: open http://localhost:3000/practice there.
-        </p>
-      ) : leads.length ? (
+      {leads.length ? (
         <PracticeCall leads={leads} agentName={me?.name ?? null} />
       ) : (
         <p className="max-w-xl rounded-md border bg-muted/40 px-3 py-2 text-sm">

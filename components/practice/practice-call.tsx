@@ -85,7 +85,7 @@ class Line {
   }
 }
 
-/** The admin practises a call: Claude is the customer, and the live copilot writes the next line. */
+/** The admin practises a call: the AI is the customer, and the live copilot writes the next line. */
 export function PracticeCall({ leads, agentName }: { leads: PracticeLead[]; agentName: string | null }) {
   const [lead, setLead] = useState(leads[0])
   const [choice, setChoice] = useState<Mood | "surprise">("friendly")
